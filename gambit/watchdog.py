@@ -966,8 +966,9 @@ def write_briefing_html(
         "gaps": gaps or [],
     }
 
+    from netguard import apply_report_footer, fill_template, script_json
     template = BRIEFING_TEMPLATE_PATH.read_text(encoding="utf-8")
-    from netguard import fill_template, script_json
+    template = apply_report_footer(template)
     html = fill_template(
         template,
         raw={"__PAYLOAD__": script_json(payload)},

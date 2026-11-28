@@ -1086,8 +1086,9 @@ def write_html(results: list[DomainAudit], path: Path,
             "by_domain":     {},
         }
 
+    from netguard import apply_report_footer, fill_template, script_json
     template = DASHBOARD_TEMPLATE_PATH.read_text(encoding="utf-8")
-    from netguard import fill_template, script_json
+    template = apply_report_footer(template)
     html = fill_template(
         template,
         raw={

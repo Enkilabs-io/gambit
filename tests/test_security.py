@@ -876,6 +876,72 @@ def test_written_files_are_private_without_the_cli_umask():
         check(f"{mod} CLI sets umask 077", "os.umask(0o077)" in inspect.getsource(m.main))
 
 
+def test_report_footer_toggle():
+    """Generated HTML reports include a 'Powered by Gambit' footer by default
+    and omit it when GAMBIT_REPORT_FOOTER is an explicit off value."""
+    import tempfile
+    from pathlib import Path
+    import watchdog
+
+    old = os.environ.pop("GAMBIT_REPORT_FOOTER", None)
+
+    def _audit(path):
+        audit.write_html([audit.DomainAudit(domain="x.test")], path)
+        return path.read_text(encoding="utf-8")
+
+    def _brief(path):
+        watchdog.write_briefing_html(
+            [],
+            list_name="mine",
+            cohort_label="Cohort",
+            old_date="2026-07-20",
+            new_date="2026-07-27",
+            old_records=[],
+            new_records=[],
+            path=path,
+            brand_line="Gambit · AI readiness watch",
+        )
+        return path.read_text(encoding="utf-8")
+
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            td = Path(td)
+            on_audit = _audit(td / "audit-default.html")
+            on_brief = _brief(td / "brief-default.html")
+            check("audit report includes the Powered by Gambit footer by default",
+                  "Powered by Gambit" in on_audit and "enkilabs.io" in on_audit)
+            check("briefing includes the Powered by Gambit footer by default",
+                  "Powered by Gambit" in on_brief and "enkilabs.io" in on_brief)
+
+            os.environ["GAMBIT_REPORT_FOOTER"] = "0"
+            off_audit = _audit(td / "audit-off.html")
+            off_brief = _brief(td / "brief-off.html")
+            check("audit report omits the footer when GAMBIT_REPORT_FOOTER=0",
+                  "Powered by Gambit" not in off_audit and "enkilabs.io" not in off_audit)
+            check("briefing omits the footer when GAMBIT_REPORT_FOOTER=0",
+                  "Powered by Gambit" not in off_brief and "enkilabs.io" not in off_brief)
+            check("audit report keeps the brand line when the footer is off",
+                  "Gambit · AI readiness audit" in off_audit)
+            check("briefing keeps the brand line when the footer is off",
+                  "Gambit · AI readiness watch" in off_brief)
+
+            for off_val in ("off", "false", "no", "OFF"):
+                os.environ["GAMBIT_REPORT_FOOTER"] = off_val
+                body = _audit(td / f"audit-{off_val}.html")
+                check(f"audit report omits the footer when GAMBIT_REPORT_FOOTER={off_val}",
+                      "Powered by Gambit" not in body)
+
+            os.environ["GAMBIT_REPORT_FOOTER"] = "1"
+            back = _audit(td / "audit-on.html")
+            check("audit report includes the footer when GAMBIT_REPORT_FOOTER=1",
+                  "Powered by Gambit" in back and "enkilabs.io" in back)
+    finally:
+        if old is None:
+            os.environ.pop("GAMBIT_REPORT_FOOTER", None)
+        else:
+            os.environ["GAMBIT_REPORT_FOOTER"] = old
+
+
 def main():
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

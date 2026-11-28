@@ -466,6 +466,28 @@ def clean_text(value, limit: int = 0) -> str:
     return text[:limit].rstrip() if limit else text
 
 
+
+_REPORT_FOOTER_BLOCK = re.compile(
+    r"<!--GAMBIT_REPORT_FOOTER-->.*?<!--/GAMBIT_REPORT_FOOTER-->",
+    re.DOTALL,
+)
+
+
+def report_footer_enabled() -> bool:
+    """True unless GAMBIT_REPORT_FOOTER is an explicit off value. Default on."""
+    value = os.environ.get("GAMBIT_REPORT_FOOTER", "1")
+    return str(value).strip().lower() not in ("0", "false", "no", "off")
+
+
+def apply_report_footer(template: str) -> str:
+    """Keep or drop the Powered by Gambit attribution in a report template."""
+    if report_footer_enabled():
+        return template.replace("<!--GAMBIT_REPORT_FOOTER-->", "").replace(
+            "<!--/GAMBIT_REPORT_FOOTER-->", ""
+        )
+    return _REPORT_FOOTER_BLOCK.sub("", template)
+
+
 def script_json(obj) -> str:
     """JSON that is safe to paste inside an inline <script> block."""
     text = json.dumps(obj)

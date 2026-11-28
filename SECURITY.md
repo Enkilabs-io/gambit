@@ -1,6 +1,6 @@
 # Security
 
-Please do not open a public issue for a security problem. Email hello@enkilabs.io (subject: SECURITY) with a description and steps to reproduce. We aim to acknowledge reports within a few business days. This is a best-effort project with no bug bounty.
+Please do not open a public issue for a security problem. The preferred way is GitHub's private vulnerability reporting on this repository: open the Security tab and choose Report a vulnerability. You can also email hello@enkilabs.io (subject: SECURITY) with a description and steps to reproduce. We aim to acknowledge reports within a few business days. This is a best-effort project with no bug bounty.
 
 Notes for operators:
 
