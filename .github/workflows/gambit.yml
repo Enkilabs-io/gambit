@@ -62,11 +62,18 @@ jobs:
         run: |
           remote="https://github.com/${GITHUB_REPOSITORY}.git"
           auth="AUTHORIZATION: bearer ${GH_TOKEN}"
-          if git -c "http.extraheader=${auth}" ls-remote --exit-code --heads "$remote" gambit-data >/dev/null 2>&1; then
-            git -c "http.extraheader=${auth}" clone --quiet --single-branch --branch gambit-data "$remote" state
-          else
+          set +e
+          git -c "http.extraheader=${auth}" ls-remote --exit-code --heads "$remote" gambit-data >/dev/null
+          code=$?
+          set -e
+          if [ "$code" -eq 0 ]; then
+            git -c "http.extraheader=${auth}" clone --quiet --branch gambit-data "$remote" state
+          elif [ "$code" -eq 2 ]; then
             git init --quiet state
             git -C state checkout --quiet --orphan gambit-data
+          else
+            echo "::error title=Could not read your saved list::GitHub did not answer. Run the workflow again in a few minutes."
+            exit 1
           fi
           git -C state remote remove origin 2>/dev/null || true
 
@@ -167,7 +174,7 @@ jobs:
 
       - name: Save history for next week
         id: save_state
-        if: steps.settings.outputs.ready == 'true'
+        if: ${{ !cancelled() && steps.settings.outputs.ready == 'true' }}
         run: |
           cd state
           printf '%s\n' '# Saved by the Gambit (no-code) workflow. Do not edit by hand.' > README.md
@@ -185,7 +192,7 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload state for push
-        if: steps.settings.outputs.ready == 'true' && steps.save_state.outputs.changed == 'true'
+        if: ${{ !cancelled() && steps.save_state.outputs.changed == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: gambit-state
@@ -194,7 +201,7 @@ jobs:
 
   save:
     needs: scan
-    if: github.repository != 'Enkilabs-io/gambit' && needs.scan.outputs.ready == 'true'
+    if: ${{ !cancelled() && github.repository != 'Enkilabs-io/gambit' && needs.scan.outputs.ready == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -218,7 +225,7 @@ jobs:
           git -C repo -c "http.extraheader=${auth}" push "$remote" gambit-data:gambit-data
 
       - name: Scan or Slack problem
-        if: needs.scan.outputs.scan_ok != 'true'
+        if: ${{ needs.scan.outputs.scan_ok != 'true' || needs.scan.result == 'failure' }}
         run: |
           {
             echo "The weekly scan or the Slack message had a problem. Your report was still saved."

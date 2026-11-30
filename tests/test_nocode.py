@@ -227,6 +227,23 @@ def test_workflow_yaml():
         if re.search(r"contents:\s*write", line) and not line.strip().startswith("#"):
             writes.append(job)
     check("only save has contents: write", writes == ["save"])
+    save_hist = text.find("      - name: Save history for next week")
+    upload_state = text.find("      - name: Upload state for push")
+    save_job = text.find("  save:")
+    check("save history runs unless the workflow was cancelled",
+          "!cancelled()" in text[save_hist:save_hist + 200])
+    check("upload state runs unless cancelled when state changed",
+          "!cancelled()" in text[upload_state:upload_state + 200]
+          and "steps.save_state.outputs.changed" in text[upload_state:upload_state + 200])
+    check("save job runs unless cancelled when settings were ready",
+          "!cancelled()" in text[save_job:save_job + 250]
+          and "needs.scan.outputs.ready" in text[save_job:save_job + 250])
+    load = text.find("      - name: Load your saved list and history")
+    load_run = text[load:load + 900]
+    check("load step treats ls-remote exit 2 as a first run",
+          '[ "$code" -eq 2 ]' in load_run or '"$code" -eq 2' in load_run)
+    check("load step fails on other ls-remote errors",
+          "Could not read your saved list" in load_run)
 
 
 def main():
