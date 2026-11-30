@@ -54,7 +54,12 @@ The demo uses fictional data. To see real results for sites you choose, without 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)   # then put your competitors' domains in it
+(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)
+```
+
+Put your own domains in `data/watchlist.csv` (replace the example rows).
+
+```bash
 make audit
 ```
 
@@ -123,7 +128,7 @@ docker compose run --rm gambit run
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-(umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)
+(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)
 (umask 077 && cp .env.example .env)   # edit it; readable only by you
 make dry-run                      # preview: delivers nothing and saves no scan or digest (it may leave an empty history folder and lock file)
 make run                          # scan and deliver
@@ -236,8 +241,8 @@ Gambit only reads public pages and declares itself in the user agent. Per domain
 ## Troubleshooting
 
 - **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.`, `198.18.` or `198.19.` confirms it. Set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell) only in that case. See "Privacy and network notes" above.
-- **Sites show "Refused: the site or a redirect resolves to a private or reserved address".** First run the `example.com` check from the bullet above. If `example.com` resolves to a public address, one of your sites (or its redirect) really points at a private address and you should NOT set the switch. Only when `example.com` itself resolves to a private or reserved address is it a fake-IP network and setting `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` is appropriate. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)".
-- **Every site is "Unreachable (timeout or DNS)" though `example.com` resolves on the host.** DNS works but the container has no route to the internet (connect timeout). Under Docker Compose this often means broken DNS inside the container: fix Docker DNS, or use the Python path on the host.
+- **Sites show "Refused: the site or a redirect resolves to a private or reserved address".** A private answer for `example.com` usually means a fake-IP VPN, proxy or sandbox, but confirm that with your network setup first (run the `example.com` check from the bullet above). If `example.com` resolves publicly, a site or its redirect really points at a private address and you should NOT set the switch. If you do turn it on, `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` lets Gambit reach private and loopback addresses for every watched host, so use it only on a network you trust. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)".
+- **Every site is "Unreachable (timeout or DNS)" though `example.com` resolves on the host.** Check name resolution inside the container and connectivity separately. For resolution, for example: `docker compose run --rm --entrypoint python3 gambit -c "import socket; print(socket.gethostbyname('example.com'))"` (the service name is `gambit` in `docker-compose.yml`). If that fails or differs from the host, fix Docker DNS or networking. If resolution works but fetches still time out, the container may have no route to the internet; fix Docker networking or use the Python path on the host.
 - **`pip install` says "externally managed environment".** Create and activate the virtual environment first (`python3 -m venv .venv && . .venv/bin/activate`). On Debian or Ubuntu install `python3-venv` first.
 
 ## Development

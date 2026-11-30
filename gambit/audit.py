@@ -728,7 +728,8 @@ def enrich_audit(a: DomainAudit) -> None:
 def _refused_message() -> str:
     return (
         "Refused: the site or a redirect resolves to a private or reserved address. "
-        "See Troubleshooting in the README."
+        "Only on a trusted fake-IP or private network, see GAMBIT_ALLOW_PRIVATE_NETWORKS "
+        "under Troubleshooting in the README."
     )
 
 

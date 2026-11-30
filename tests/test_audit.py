@@ -418,6 +418,8 @@ def test_dns_failure_does_not_suggest_private_network_switch():
     audit.time.sleep = lambda s: None
     try:
         a = audit.audit_domain("nxdomain.example.test")
+        check("DNS failure is reported as unreachable",
+              a.error == "Unreachable (timeout or DNS)")
         check("DNS failure does not mention the private-network switch",
               "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in (a.error or ""))
     finally:
@@ -443,8 +445,8 @@ def test_private_dns_answer_reports_refusal():
         a = audit.audit_domain("fake-public.example.test")
         err = a.error or ""
         check("a private DNS answer is reported as refused", err.startswith("Refused:"))
-        check("a private DNS refusal does not mention the private-network switch",
-              "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in err)
+        check("a private DNS refusal names the private-network switch",
+              "GAMBIT_ALLOW_PRIVATE_NETWORKS" in err)
     finally:
         socket.getaddrinfo = orig_gai
         audit._hiring = orig_h
