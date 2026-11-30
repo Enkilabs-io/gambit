@@ -97,6 +97,21 @@ def clean_company_name(raw: str) -> str:
     return text
 
 
+_MIXED_SITES_MSG = (
+    "To add a name, type it like Payman (paymanai.com), and use commas between sites."
+)
+
+
+def _name_embeds_site(name: str) -> bool:
+    for part in name.split():
+        try:
+            clean_site(part)
+            return True
+        except InputError:
+            continue
+    return False
+
+
 def parse_sites(raw: str) -> list[tuple[str, str]]:
     """Each item is a website, or a name and website like Payman (paymanai.com).
 
@@ -108,10 +123,12 @@ def parse_sites(raw: str) -> list[tuple[str, str]]:
     for chunk in chunks:
         named = _NAMED_SITE_RE.fullmatch(chunk)
         if named:
+            if _name_embeds_site(named.group(1)):
+                raise InputError(_MIXED_SITES_MSG)
             found.append((clean_site(named.group(2)), clean_company_name(named.group(1))))
             continue
         if "(" in chunk or ")" in chunk:
-            raise InputError("To add a name, type it like Payman (paymanai.com), and use commas between sites.")
+            raise InputError(_MIXED_SITES_MSG)
         for part in chunk.split():
             found.append((clean_site(part), ""))
     return found

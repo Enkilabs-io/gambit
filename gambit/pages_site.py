@@ -86,6 +86,9 @@ details.card>summary::-webkit-details-marker{display:none}
 details.card .extra{padding:0 18px 16px;border-top:1px solid var(--line)}
 details.card .extra ul{margin:10px 0 0;padding-left:18px}
 .event .flag{margin-top:8px}
+.chip.sev-major{background:var(--gap-bg);color:var(--gap-ink)}
+.chip.sev-notable{background:var(--work-bg);color:var(--work-ink)}
+.chip.sev-info{background:#EDE7DA;color:var(--muted)}
 footer{margin-top:36px;color:var(--muted);font-size:13px}
 footer a{color:inherit}
 @media (min-width:600px){
@@ -405,6 +408,14 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     )
 
 
+_EVENT_SEV = frozenset({"major", "notable", "info"})
+
+
+def _event_severity(ev: dict) -> str:
+    sev = str(ev.get("severity") or "info").lower()
+    return sev if sev in _EVENT_SEV else "info"
+
+
 def _event_card(ev: dict, my_site: str = "") -> str:
     domain = ev.get("domain") or ""
     name = display_name(domain, ev.get("company_name"), my_site)
@@ -412,6 +423,7 @@ def _event_card(ev: dict, my_site: str = "") -> str:
     priority = ev.get("priority") or ""
     label = ev.get("label") or ev.get("type") or "Update"
     summary = ev.get("summary") or ""
+    sev = _event_severity(ev)
     klass = tier_class(priority)
     score_html = ""
     if score is not None and str(score) != "":
@@ -425,11 +437,13 @@ def _event_card(ev: dict, my_site: str = "") -> str:
     name_html = _esc(name)
     if domain:
         name_html = f'<a href="https://{_esc(domain)}" rel="noopener">{name_html}</a>'
+    sev_html = f'<p class="flag"><span class="chip sev-{sev}">{_esc(sev)}</span></p>'
     return (
         f'<article class="card event {klass}">'
         f'<div class="row"><div class="main">'
         f'<p class="name">{name_html}{you}</p>'
         f'<p class="domain">{_esc(domain)}</p>'
+        f'{sev_html}'
         f'<p class="find">{_esc(label)}. {_esc(summary)}</p>'
         f'</div>{score_html}</div></article>'
     )

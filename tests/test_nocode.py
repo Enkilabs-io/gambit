@@ -433,6 +433,47 @@ def test_site_pages():
     except nocode.InputError:
         ok = True
     check("a named site mixed with a bare site without a comma is refused clearly", ok)
+    try:
+        nocode.parse_sites("rival.com Payman (paymanai.com)")
+        bare_first_ok = False
+    except nocode.InputError:
+        bare_first_ok = True
+    check("a bare site before a named site without a comma is refused clearly", bare_first_ok)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([{"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": 50,
+                           "priority": "Needs Work", "findings": []}])
+            + ";</script></body></html>")
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Severity check",
+                "new_date": "2026-11-30",
+                "old_date": "2026-11-23",
+                "events": [
+                    {"domain": "major.io", "company_name": "Major Co", "severity": "major",
+                     "label": "Big change", "summary": "major event"},
+                    {"domain": "notable.io", "company_name": "Notable Co", "severity": "notable",
+                     "label": "Medium change", "summary": "notable event"},
+                    {"domain": "info.io", "company_name": "Info Co", "severity": "info",
+                     "label": "Small change", "summary": "info event"},
+                ],
+                "totals": {"watchlist": 3},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Severity check")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        week = (site / "this-week.html").read_text()
+        check("this-week event cards show major, notable, and info severity",
+              rc == 0 and 'class="chip sev-major">major</span>' in week
+              and 'class="chip sev-notable">notable</span>' in week
+              and 'class="chip sev-info">info</span>' in week)
 
 
 def test_site_refused_audit_error_on_pages():
