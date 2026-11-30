@@ -235,7 +235,7 @@ jobs:
             echo "The weekly scan or the Slack message had a problem. Your report was still saved."
             echo "Open the Weekly scan step in the scan job to see why."
           } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
+          echo "::warning title=Weekly scan or Slack problem::The weekly scan or the Slack message had a problem. Your report was still saved. Open the Weekly scan step to see why."
 
   publish:
     needs: scan

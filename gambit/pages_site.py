@@ -255,9 +255,14 @@ def render_index(title: str, updated: str, rows: list[dict],
         )
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
-    scan_notice = (
-        f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>' if scan_failure_notice else ""
-    )
+    notice_parts: list[str] = []
+    if stale_run_notice and has_brief:
+        notice_parts.append(f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>')
+    if scan_failure_notice:
+        notice_parts.append(
+            f'<p class="notice">{_esc(_INDEX_SCAN_FAILURE_NOTICE)}</p>'
+        )
+    scan_notice = "".join(notice_parts)
     body = (
         f'<p class="eyebrow">Gambit</p>'
         f"<h1>{_esc(title)}</h1>"
@@ -299,6 +304,11 @@ _STALE_RUN_NOTICE = (
 
 _SCAN_FAILURE_NOTICE = (
     "The latest weekly scan did not finish. Some results may be from an earlier run."
+)
+
+_INDEX_SCAN_FAILURE_NOTICE = (
+    "The latest weekly change scan did not finish, so the weekly brief may be "
+    "missing or from an earlier week."
 )
 
 

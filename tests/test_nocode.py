@@ -736,6 +736,8 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
         index = (site / "index.html").read_text()
         check("index labels the carried-over brief as Latest brief when scan_ok is false",
               "Latest brief" in index and "This week's brief" not in index)
+        check("index uses the brief-focused scan-failure notice",
+              "The latest weekly change scan did not finish" in index)
         check("this-week uses Latest brief when scan_ok is false",
               "Latest brief" in week and "This week's brief" not in week)
 
@@ -757,7 +759,9 @@ def test_site_scan_failure_notice_on_index_when_no_brief():
         index = (site / "index.html").read_text()
         check("cmd_site succeeds when the scan failed with no brief at all", rc == 0)
         check("index shows a scan-failure notice when the scan failed",
-              "The latest weekly scan did not finish" in index)
+              "The latest weekly change scan did not finish" in index)
+        check("index scan-failure notice does not overstate score staleness",
+              "Some results may be from an earlier run" not in index)
         check("no this-week page without any brief", not (site / "this-week.html").exists())
 
 
@@ -790,6 +794,8 @@ def test_site_scan_failure_notice_when_newest_brief_is_usable():
         index = (site / "index.html").read_text()
         check("index uses Latest brief when scan_ok is false",
               "Latest brief" in index and "This week's brief" not in index)
+        check("index uses the brief-focused scan-failure notice when a brief exists",
+              "The latest weekly change scan did not finish" in index)
         check("this-week eyebrow is Latest brief when scan_ok is false",
               "Latest brief" in week and "This week's brief" not in week)
 
@@ -815,7 +821,7 @@ def test_site_index_shows_no_scan_notices_when_scan_ok():
         index = (site / "index.html").read_text()
         check("cmd_site succeeds on a good scan", rc == 0)
         check("index shows no scan-failure notice when scan_ok is true",
-              "The latest weekly scan did not finish" not in index)
+              "The latest weekly change scan did not finish" not in index)
         check("index shows no stale-run notice when scan_ok is true",
               "did not produce a usable brief" not in index)
         week = (site / "this-week.html").read_text()
@@ -923,6 +929,8 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
               "Older week content" in week and "2026-11-23" in week)
         check("this-week shows a stale-run notice when the newest brief is broken",
               "The latest run did not produce a usable brief" in week)
+        check("index shows a stale-run notice when the newest brief is broken",
+              "The latest run did not produce a usable brief" in index)
         check("index uses Latest brief when the newest brief is broken",
               "Latest brief" in index and "This week's brief" not in index)
         check("this-week eyebrow is Latest brief when the newest brief is broken",
@@ -1020,6 +1028,12 @@ def test_workflow_yaml():
           'echo "::add-mask::${basic}"' in text)
     check("git auth no longer sends a bearer header",
           "AUTHORIZATION: bearer" not in text)
+    scan_slack = text.find("      - name: Scan or Slack problem")
+    scan_slack_run = text[scan_slack:scan_slack + 450]
+    check("scan or slack problem step emits a workflow warning",
+          "::warning title=Weekly scan or Slack problem::" in scan_slack_run)
+    check("scan or slack problem step does not fail the save job",
+          re.search(r"^\s+exit 1\s*$", scan_slack_run, re.MULTILINE) is None)
 
 
 def main():
