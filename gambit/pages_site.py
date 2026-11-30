@@ -181,7 +181,7 @@ def extract_json(text: str, const_name: str) -> Any | None:
 
 
 def _host(domain: str | None) -> str:
-    return (domain or "").strip().lower().removeprefix("www.")
+    return (domain or "").strip().lower()
 
 
 def is_you(domain: str | None, my_site: str | None = "") -> bool:
@@ -515,6 +515,15 @@ def _event_severity(ev: dict) -> str:
     return sev if sev in _EVENT_SEV else "info"
 
 
+def _name_line_html(name: str, domain: str, my_site: str = "") -> str:
+    name_html = _esc(name)
+    if domain:
+        name_html = f'<a href="https://{_esc(domain)}" rel="noopener">{name_html}</a>'
+    if is_you(domain, my_site):
+        name_html += ' <span class="chip you">You</span>'
+    return name_html
+
+
 def _event_card(ev: dict, my_site: str = "") -> str:
     domain = ev.get("domain") or ""
     name = display_name(domain, ev.get("company_name"), my_site)
@@ -532,15 +541,12 @@ def _event_card(ev: dict, my_site: str = "") -> str:
                           f'<span class="chip">{_esc(priority)}</span></div>')
         except (TypeError, ValueError):
             score_html = ""
-    you = ' <span class="chip you">You</span>' if is_you(domain, my_site) else ""
-    name_html = _esc(name)
-    if domain:
-        name_html = f'<a href="https://{_esc(domain)}" rel="noopener">{name_html}</a>'
+    name_html = _name_line_html(name, domain, my_site)
     sev_html = f'<p class="flag"><span class="chip sev-{sev}">{_esc(sev)}</span></p>'
     return (
         f'<article class="card event {klass}">'
         f'<div class="row"><div class="main">'
-        f'<p class="name">{name_html}{you}</p>'
+        f'<p class="name">{name_html}</p>'
         f'<p class="domain">{_esc(domain)}</p>'
         f'{sev_html}'
         f'<p class="find">{_esc(label)}. {_esc(summary)}</p>'
@@ -567,7 +573,7 @@ def _movers(rows: list[dict], my_site: str = "") -> str:
         except (TypeError, ValueError):
             delta_txt = _plain(delta)
         cards.append(
-            f'<article class="card"><p class="name">{_esc(name)}</p>'
+            f'<article class="card"><p class="name">{_name_line_html(name, domain, my_site)}</p>'
             f'<p class="domain">{_esc(domain)}</p>'
             f'<p class="find">Score {_esc(start)} to {_esc(end)} ({_esc(delta_txt)}).</p></article>'
         )

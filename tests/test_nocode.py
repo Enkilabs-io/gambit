@@ -246,6 +246,27 @@ def test_site_pages():
           display_name("you.com", "You", "vektkey.com") == "You"
           and not is_you("you.com", "vektkey.com")
           and is_you("vektkey.com", "vektkey.com"))
+    from pages_site import _movers, _site_card
+
+    check("www and bare host are distinct for the You chip",
+          not is_you("www.example.com", "example.com")
+          and is_you("example.com", "example.com"))
+    bare_row = _site_card(
+        {"domain": "example.com", "company_name": "", "ai_readiness_score": 50, "priority": "Needs Work"},
+        False, "example.com")
+    www_row = _site_card(
+        {"domain": "www.example.com", "company_name": "", "ai_readiness_score": 50, "priority": "Needs Work"},
+        False, "example.com")
+    check("only the owned bare host gets the You chip",
+          'class="chip you">You</span>' in bare_row
+          and 'class="chip you">You</span>' not in www_row)
+    mover_html = _movers(
+        [{"domain": "vektkey.com", "company_name": "You", "from": 70, "to": 80, "delta": 10}],
+        my_site="vektkey.com")
+    check("mover cards link the name and mark the owned site",
+          'href="https://vektkey.com"' in mover_html
+          and 'rel="noopener"' in mover_html
+          and 'class="chip you">You</span>' in mover_html)
 
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
