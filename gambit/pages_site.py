@@ -115,6 +115,13 @@ def _plain(text: Any) -> str:
 
 def _esc(text: Any) -> str:
     return html.escape(_plain(text), quote=True)
+
+
+def _safe_int(value: Any, fallback: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return fallback
 _REFUSAL_PAGES = (
     "Refused: the site or a redirect resolves to a private or reserved address."
 )
@@ -215,7 +222,7 @@ def _shell(title: str, body: str) -> str:
 
 def render_index(title: str, updated: str, rows: list[dict],
                  has_scores: bool, has_brief: bool, older: str = "",
-                 my_site: str = "") -> str:
+                 my_site: str = "", scan_failure_notice: bool = False) -> str:
     cards = []
     if rows:
         items = "\n".join(_site_card(r, compact=True, my_site=my_site) for r in rows)
@@ -234,10 +241,14 @@ def render_index(title: str, updated: str, rows: list[dict],
         )
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
+    scan_notice = (
+        f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>' if scan_failure_notice else ""
+    )
     body = (
         f'<p class="eyebrow">Gambit</p>'
         f"<h1>{_esc(title)}</h1>"
         f'<p class="sub">Updated {_esc(updated)}. Gambit checks these sites again every Monday.</p>'
+        f"{scan_notice}"
         + "\n".join(cards)
         + older
     )
@@ -248,7 +259,7 @@ def render_scores(title: str, rows: list[dict], my_site: str = "") -> str:
     scored = [r for r in rows if not is_failed(r)]
     n = len(scored)
     if n:
-        avg = str(round(sum(int(r.get("ai_readiness_score") or 0) for r in scored) / n))
+        avg = str(round(sum(_safe_int(r.get("ai_readiness_score") or 0, 0) for r in scored) / n))
     else:
         avg = "n/a"
     board = "\n".join(_site_card(r, compact=False, my_site=my_site) for r in rows) or (
@@ -272,12 +283,18 @@ _STALE_RUN_NOTICE = (
     "The latest run did not produce a usable brief. This page shows the last good week."
 )
 
+_SCAN_FAILURE_NOTICE = (
+    "The latest weekly scan did not finish. Some results may be from an earlier run."
+)
+
 
 def render_brief(title: str, payload: dict, back: str = "index.html",
-                 my_site: str = "", stale_run_notice: bool = False) -> str:
+                 my_site: str = "", stale_run_notice: bool = False,
+                 scan_failure_notice: bool = False) -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
-    tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
+    tracked_raw = totals.get("watchlist") or totals.get("scanned") or len(events)
+    tracked = _safe_int(tracked_raw, len(events))
     new_date = payload.get("new_date") or ""
     old_date = payload.get("old_date") or ""
     if old_date and old_date != "baseline" and new_date:
@@ -309,7 +326,12 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
             empty = '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
         blocks.append(empty)
     board = "\n".join(blocks)
-    notice = f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>' if stale_run_notice else ""
+    notice_parts: list[str] = []
+    if stale_run_notice:
+        notice_parts.append(f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>')
+    if scan_failure_notice:
+        notice_parts.append(f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>')
+    notice = "".join(notice_parts)
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"
@@ -399,7 +421,7 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
             f'<div class="score"><b>n/a</b>'
             f'<span class="chip">Unavailable</span></div></div></article>'
         )
-    score = int(row.get("ai_readiness_score") or 0)
+    score = _safe_int(row.get("ai_readiness_score") or 0, 0)
     priority = row.get("priority") or ""
     klass = tier_class(priority)
     extra = _fixes(row, compact)
@@ -567,7 +589,11 @@ def _coverage(missed: list, gaps: list, my_site: str = "") -> str:
 def sort_rows(rows: list[dict]) -> list[dict]:
     return sorted(
         rows,
-        key=lambda r: (is_failed(r), -int(r.get("ai_readiness_score") or 0), (r.get("domain") or "")),
+        key=lambda r: (
+            is_failed(r),
+            -_safe_int(r.get("ai_readiness_score") or 0, 0),
+            (r.get("domain") or ""),
+        ),
     )
 
 

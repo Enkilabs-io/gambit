@@ -713,10 +713,121 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
         rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
         week = (site / "this-week.html").read_text()
         check("cmd_site succeeds when the scan failed and only an older brief exists", rc == 0)
-        check("this-week shows a stale-run notice after a failed scan with no new brief",
-              "The latest run did not produce a usable brief" in week)
+        check("this-week shows a scan-failure notice after a failed scan with no new brief",
+              "The latest weekly scan did not finish" in week)
+        check("this-week does not claim the brief is unusable when the older brief is fine",
+              "did not produce a usable brief" not in week)
         check("this-week still uses the older brief content",
               "Carried forward after a failed scan" in week)
+
+
+def test_site_scan_failure_notice_on_index_when_no_brief():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([
+                {"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": 50,
+                 "priority": "Needs Work", "findings": [], "error": ""},
+            ]) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Failed first scan")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds when the scan failed with no brief at all", rc == 0)
+        check("index shows a scan-failure notice when the scan failed",
+              "The latest weekly scan did not finish" in index)
+        check("no this-week page without any brief", not (site / "this-week.html").exists())
+
+
+def test_site_scan_failure_notice_when_newest_brief_is_usable():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "This week",
+                "new_date": "2026-11-30",
+                "old_date": "",
+                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 50,
+                            "priority": "Needs Work", "label": "First scan",
+                            "summary": "Fresh brief despite late scan failure"}],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Late scan failure")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        week = (site / "this-week.html").read_text()
+        check("cmd_site succeeds when the scan failed but the newest brief parses", rc == 0)
+        check("this-week shows a scan-failure notice",
+              "The latest weekly scan did not finish" in week)
+        check("this-week does not show stale-run wording when the brief is usable",
+              "did not produce a usable brief" not in week)
+
+
+def test_site_index_shows_no_scan_notices_when_scan_ok():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Good week",
+                "new_date": "2026-11-30",
+                "old_date": "",
+                "events": [],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Scan ok")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=True)
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds on a good scan", rc == 0)
+        check("index shows no scan-failure notice when scan_ok is true",
+              "The latest weekly scan did not finish" not in index)
+        check("index shows no stale-run notice when scan_ok is true",
+              "did not produce a usable brief" not in index)
+
+
+def test_site_builds_with_non_numeric_totals_and_score():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([
+                {"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": "n/a",
+                 "priority": "Needs Work", "findings": [], "error": ""},
+            ]) + ";</script></body></html>")
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Corrupt totals",
+                "new_date": "2026-11-30",
+                "old_date": "",
+                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 50,
+                            "priority": "Needs Work", "label": "First scan",
+                            "summary": "One event"}],
+                "totals": {"watchlist": "many"},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Corrupt numbers")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        scores = (site / "scores.html").read_text()
+        week = (site / "this-week.html").read_text()
+        check("cmd_site succeeds with non-numeric watchlist and score", rc == 0)
+        check("scores page renders a zero fallback score", "<b>0<small>/100</small></b>" in scores)
+        check("brief page falls back tracked count to event length",
+              "<b>1</b><span>Sites tracked</span>" in week)
 
 
 def test_page_change_url_escapes_non_http_schemes():

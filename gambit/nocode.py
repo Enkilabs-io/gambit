@@ -370,7 +370,8 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
                     brief,
                     back="index.html",
                     my_site=my_site,
-                    stale_run_notice=stale_run or not scan_ok,
+                    stale_run_notice=stale_run,
+                    scan_failure_notice=not scan_ok,
                 ),
             )
             has_brief = True
@@ -381,7 +382,16 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
             for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
-    page = render_index(title, updated, rows, has_scores, has_brief, older, my_site=my_site)
+    page = render_index(
+        title,
+        updated,
+        rows,
+        has_scores,
+        has_brief,
+        older,
+        my_site=my_site,
+        scan_failure_notice=not scan_ok,
+    )
     _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
     print(f"Site built in {out}: {int(has_scores) + int(has_brief)} report(s), {len(published)} brief(s).")
