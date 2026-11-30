@@ -301,6 +301,10 @@ def test_site_pages():
               "${esc(href)}" not in brief and "${esc(href)}" not in index)
         check("scores use visible score chips", "Best-in-Class" in scores and "chip" in scores)
         check("index lists the current scores", "85" in index and "Payman" in index)
+        check("index links to the full scores page below the board",
+              "See every finding and fix" in index and 'href="scores.html"' in index)
+        check("index does not duplicate scores with a Scores now card",
+              "Scores now" not in index)
         check("a single finding on the scores page still sits in What to fix",
               scores.count("What to fix") >= 1 and "No llms-full.txt" in scores
               and "<details" in scores)
@@ -719,6 +723,11 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
               "did not produce a usable brief" not in week)
         check("this-week still uses the older brief content",
               "Carried forward after a failed scan" in week)
+        index = (site / "index.html").read_text()
+        check("index labels the carried-over brief as Latest brief when scan_ok is false",
+              "Latest brief" in index and "This week's brief" not in index)
+        check("this-week uses Latest brief when scan_ok is false",
+              "Latest brief" in week and "This week's brief" not in week)
 
 
 def test_site_scan_failure_notice_on_index_when_no_brief():
@@ -768,6 +777,11 @@ def test_site_scan_failure_notice_when_newest_brief_is_usable():
               "The latest weekly scan did not finish" in week)
         check("this-week does not show stale-run wording when the brief is usable",
               "did not produce a usable brief" not in week)
+        index = (site / "index.html").read_text()
+        check("index uses Latest brief when scan_ok is false",
+              "Latest brief" in index and "This week's brief" not in index)
+        check("this-week eyebrow is Latest brief when scan_ok is false",
+              "Latest brief" in week and "This week's brief" not in week)
 
 
 def test_site_index_shows_no_scan_notices_when_scan_ok():
@@ -794,6 +808,11 @@ def test_site_index_shows_no_scan_notices_when_scan_ok():
               "The latest weekly scan did not finish" not in index)
         check("index shows no stale-run notice when scan_ok is true",
               "did not produce a usable brief" not in index)
+        week = (site / "this-week.html").read_text()
+        check("index uses This week's brief when scan_ok is true",
+              "This week's brief" in index)
+        check("this-week uses This week's brief when scan_ok is true",
+              "This week's brief" in week and "Latest brief" not in week)
 
 
 def test_site_builds_with_non_numeric_totals_and_score():

@@ -92,6 +92,8 @@ details.card .extra ul{margin:10px 0 0;padding-left:18px}
 .chip.sev-info{background:#EDE7DA;color:var(--muted)}
 .notice{background:var(--work-bg);border:1px solid var(--line);border-radius:16px;
   padding:14px 16px;margin:0 0 20px;color:var(--work-ink);font-size:14px;line-height:1.45}
+p.more{margin:4px 0 20px;font-size:14px}
+p.more a{font-weight:600}
 footer{margin-top:36px;color:var(--muted);font-size:13px}
 footer a{color:inherit}
 @media (min-width:600px){
@@ -227,17 +229,21 @@ def render_index(title: str, updated: str, rows: list[dict],
     if rows:
         items = "\n".join(_site_card(r, compact=True, my_site=my_site) for r in rows)
         cards.append(f'<div class="board">{items}</div>')
-    if has_scores:
         cards.append(
-            '<a class="card" href="scores.html"><b class="ttl">Scores now</b>'
-            "<span class=\"desc\">How ready each site is for AI assistants, "
-            "out of 100, and what to fix.</span></a>"
+            '<p class="more"><a href="scores.html">See every finding and fix</a></p>'
         )
     if has_brief:
+        if scan_failure_notice:
+            brief_ttl = "Latest brief"
+            brief_desc = "The most recent weekly brief Gambit could build."
+        else:
+            brief_ttl = "This week's brief"
+            brief_desc = (
+                "What changed since last week. The first week saves a starting point."
+            )
         cards.append(
-            '<a class="card" href="this-week.html"><b class="ttl">This week\'s brief</b>'
-            "<span class=\"desc\">What changed since last week. The first week "
-            "saves a starting point.</span></a>"
+            f'<a class="card" href="this-week.html"><b class="ttl">{brief_ttl}</b>'
+            f'<span class="desc">{brief_desc}</span></a>'
         )
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
@@ -332,10 +338,11 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     if scan_failure_notice:
         notice_parts.append(f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>')
     notice = "".join(notice_parts)
+    eyebrow = "Latest brief" if scan_failure_notice else "This week's brief"
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"
-        f'<p class="eyebrow">This week\'s brief</p>'
+        f'<p class="eyebrow">{eyebrow}</p>'
         f"<h1>{_esc(title)}</h1>"
         f'<p class="sub">{_esc(when)}What changed, and how each site scored.</p>'
         f'<div class="summary">'
