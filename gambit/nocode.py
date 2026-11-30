@@ -163,13 +163,34 @@ def load_saved(state: Path) -> dict | None:
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     # Saved settings are re-checked, so a hand edit cannot slip past the form's rules.
-    names = data.get("company_names") or {}
-    parts = []
-    for host in data.get("competitors") or []:
-        label = (names.get(host) or "").strip()
-        parts.append(f"{label} ({host})" if label else host)
-    cfg = build_settings(data.get("my_site", ""), ", ".join(parts), data.get("title", ""))
-    return cfg
+    mine = clean_site(data.get("my_site", "")) if (data.get("my_site") or "").strip() else ""
+    rivals: list[str] = []
+    for raw in data.get("competitors") or []:
+        host = clean_site(str(raw))
+        if host == mine:
+            continue
+        if host not in rivals:
+            rivals.append(host)
+    if not rivals:
+        raise InputError("Type at least one competitor website, like rival.com")
+    if len(rivals) + (1 if mine else 0) > MAX_SITES:
+        raise InputError(f"That is too many sites. Gambit watches up to {MAX_SITES} at a time, "
+                         f"including yours.")
+    names: dict[str, str] = {}
+    for raw_host, raw_name in (data.get("company_names") or {}).items():
+        host = clean_site(str(raw_host))
+        if host not in rivals:
+            continue
+        label = (raw_name or "").strip()
+        if label:
+            names[host] = clean_company_name(str(raw_name))
+    title_text = " ".join((data.get("title") or "").split())
+    if not title_text:
+        title_text = DEFAULT_TITLE
+    else:
+        title_text = clean_title(title_text)
+    return {"version": 1, "my_site": mine, "competitors": rivals, "title": title_text,
+            "company_names": names}
 
 
 def write_watchlist(cfg: dict, path: Path) -> None:
@@ -309,8 +330,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     def _brief_date(path: Path) -> str:
         return path.stem.rsplit("_", 1)[-1]
 
-    named = list(data.glob(f"watchdog_{LIST_NAME}_*.html"))
-    briefs = sorted(named or data.glob("watchdog_*.html"), key=_brief_date, reverse=True)
+    briefs = sorted(data.glob(f"watchdog_{LIST_NAME}_*.html"), key=_brief_date, reverse=True)
     has_brief = False
     published: list[Path] = []
     for b in briefs:

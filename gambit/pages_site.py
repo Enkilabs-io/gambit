@@ -69,6 +69,7 @@ a.card:hover{border-color:var(--navy)}
 .tier-ready{color:var(--ready-ink)}.tier-ready .chip{background:var(--ready-bg);color:var(--ready-ink)}
 .tier-work{color:var(--work-ink)}.tier-work .chip{background:var(--work-bg);color:var(--work-ink)}
 .tier-gap{color:var(--gap-ink)}.tier-gap .chip{background:var(--gap-bg);color:var(--gap-ink)}
+.score .chip.incomplete{background:var(--work-bg);color:var(--work-ink)}
 .find{margin:8px 0 0;color:var(--muted);font-size:13px}
 details.more{margin-top:10px}
 details.more>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--navy)}
@@ -313,11 +314,15 @@ def is_failed(row: dict) -> bool:
     return bool((row.get("error") or "").strip())
 
 
+def _unfinished_checks(row: dict) -> list[str]:
+    return [str(item) for item in (row.get("failed_checks") or []) if item]
+
+
 def _fixes(row: dict, compact: bool) -> str:
     """List every finding and recommended action on the scores page."""
     findings = [str(item) for item in (row.get("findings") or []) if item]
     raw_actions = row.get("recommended_actions") or []
-    checks = [str(item) for item in (row.get("failed_checks") or []) if item]
+    checks = _unfinished_checks(row)
     if compact:
         if not findings:
             return ""
@@ -382,6 +387,9 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     priority = row.get("priority") or ""
     klass = tier_class(priority)
     extra = _fixes(row, compact)
+    incomplete = ""
+    if _unfinished_checks(row):
+        incomplete = '<span class="chip incomplete">Incomplete check</span>'
     return (
         f'<article class="card {klass}">'
         f'<div class="row"><div class="main">'
@@ -390,7 +398,7 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
         f'<div class="bar"><i style="width:{max(0, min(score, 100))}%"></i></div>'
         f'{extra}</div>'
         f'<div class="score"><b>{score}<small>/100</small></b>'
-        f'<span class="chip">{_esc(priority)}</span></div></div></article>'
+        f'<span class="chip">{_esc(priority)}</span>{incomplete}</div></div></article>'
     )
 
 

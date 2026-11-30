@@ -362,11 +362,17 @@ def test_site_pages():
         rc = nocode.cmd_site(state, site, "November 30, 2026")
         scores = (site / "scores.html").read_text()
         week = (site / "this-week.html").read_text()
+        index = (site / "index.html").read_text()
+        incomplete_chip = 'class="chip incomplete">Incomplete check</span>'
         check("a failed audit is not scored as zero", rc == 0 and "n/a" in scores
               and "Unavailable" in scores and "Average score" in scores)
         check("a finished score is kept when only an extra check failed",
               "These checks did not finish: hiring." in scores
               and "Affected results may be incomplete." in scores and "80" in scores)
+        check("a partial audit shows Incomplete check on the scores page",
+              incomplete_chip in scores)
+        check("a partial audit shows Incomplete check on the overview",
+              incomplete_chip in index)
         check("the scores page lists every finding and recommended fix",
               "No llms-full.txt" in scores and "Missing Open Graph tags" in scores
               and "Add llms-full.txt" in scores and "Add Open Graph tags" in scores
@@ -406,6 +412,21 @@ def test_site_pages():
     except nocode.InputError:
         ok = True
     check("a company name may not contain a comma", ok)
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp)
+        (state / "settings.json").write_text(json.dumps({
+            "version": 1,
+            "my_site": "",
+            "competitors": ["rival.com"],
+            "title": "Comma test",
+            "company_names": {"rival.com": "Acme, Inc"},
+        }))
+        try:
+            nocode.load_saved(state)
+            saved_ok = False
+        except nocode.InputError:
+            saved_ok = True
+        check("a saved company name containing a comma is rejected", saved_ok)
     try:
         nocode.parse_sites("Payman (paymanai.com) rival.com")
         ok = False
@@ -459,6 +480,38 @@ def test_site_refused_audit_error_on_pages():
               "Scan coverage" in week and "private or reserved address" in week)
         check("published HTML never names GAMBIT_ALLOW_PRIVATE_NETWORKS",
               "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in combined)
+
+
+def test_site_ignores_watchdog_brief_for_other_list():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([
+                {"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": 50,
+                 "priority": "Needs Work", "findings": [], "error": ""},
+            ]) + ";</script></body></html>")
+        payload = {
+            "list_name": "other",
+            "cohort_label": "Other list",
+            "new_date": "2026-11-30",
+            "events": [],
+            "totals": {"watchlist": 1, "scanned": 1},
+            "gaps": [],
+        }
+        (out / "watchdog_other_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps(payload) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Other brief guard")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds when only another list's brief is present", rc == 0)
+        check("another list's watchdog file is not published", not (site / "this-week.html").exists())
+        check("index does not advertise this week's brief", "This week's brief" not in index)
+        check("the foreign brief is not copied into briefs", not any(site.glob("briefs/*.html")))
 
 
 def test_site_skips_broken_brief_payload():
