@@ -23,11 +23,11 @@ import os
 import re
 import shutil
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 from pages_site import (
     assert_clean,
+    brief_card_copy,
     extract_json,
     render_brief,
     render_index,
@@ -329,14 +329,7 @@ def _write_page(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_site(
-    state: Path,
-    out: Path,
-    updated: str,
-    scan_ok: bool = True,
-    today: str | None = None,
-) -> int:
-    run_date = today or datetime.now(timezone.utc).date().isoformat()
+def cmd_site(state: Path, out: Path, updated: str) -> int:
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
     title = cfg.get("title") or DEFAULT_TITLE
@@ -359,7 +352,7 @@ def cmd_site(
     has_brief = False
     published: list[Path] = []
     stale_run = False
-    primary_new_date = ""
+    brief_label = ("This week's brief", "")
     for b in briefs:
         brief = extract_json(b.read_text(encoding="utf-8"), "PAYLOAD")
         if not isinstance(brief, dict):
@@ -371,8 +364,7 @@ def cmd_site(
         _write_page(dest, render_brief(archived_title, brief, back="../index.html", my_site=my_site))
         published.append(b)
         if not has_brief:
-            primary_new_date = (brief.get("new_date") or "").strip()
-            carried_over = not scan_ok and primary_new_date != run_date
+            brief_label = brief_card_copy((brief.get("new_date") or "").strip())
             # Newest brief is also the top-level this-week page.
             _write_page(
                 out / "this-week.html",
@@ -382,7 +374,7 @@ def cmd_site(
                     back="index.html",
                     my_site=my_site,
                     stale_run_notice=stale_run,
-                    carried_over_notice=carried_over,
+                    brief_eyebrow=brief_label[0],
                 ),
             )
             has_brief = True
@@ -393,8 +385,6 @@ def cmd_site(
             for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
-    carried_over = not scan_ok and has_brief and primary_new_date != run_date
-    scan_no_brief = not scan_ok and not has_brief
     page = render_index(
         title,
         updated,
@@ -403,9 +393,8 @@ def cmd_site(
         has_brief,
         older,
         my_site=my_site,
-        carried_over_notice=carried_over,
-        scan_no_brief_notice=scan_no_brief,
         stale_run_notice=stale_run,
+        brief_card=brief_label if has_brief else None,
     )
     _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
@@ -422,16 +411,10 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--state", required=True, type=Path)
     t.add_argument("--out", required=True, type=Path)
     t.add_argument("--updated", required=True)
-    t.add_argument(
-        "--scan-ok",
-        type=lambda v: str(v).lower() not in ("false", "0", "no"),
-        default=True,
-        help="Whether the weekly scan step succeeded (default: true).",
-    )
     a = p.parse_args(argv)
     if a.cmd == "settings":
         return cmd_settings(a.state)
-    return cmd_site(a.state, a.out, a.updated, scan_ok=a.scan_ok)
+    return cmd_site(a.state, a.out, a.updated)
 
 
 if __name__ == "__main__":

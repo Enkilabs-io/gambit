@@ -6,11 +6,14 @@ on a phone.
 """
 from __future__ import annotations
 
+import datetime as _dt
 import html
 import re
 from json import JSONDecoder
 from typing import Any
 from urllib.parse import urlparse
+
+import clock
 
 GITHUB = "https://github.com/Enkilabs-io/gambit"
 _DASHES = ("\u2014", "\u2013")
@@ -229,11 +232,46 @@ def _shell(title: str, body: str) -> str:
 """
 
 
+_WEEK_BRIEF_TITLE = "This week's brief"
+_WEEK_BRIEF_DESC = (
+    "What changed since last week. The first week saves a starting point."
+)
+_LATEST_BRIEF_DESC = "The most recent weekly brief Gambit could build."
+
+
+def _parse_iso_date(raw: str) -> _dt.date | None:
+    s = (raw or "").strip()
+    if not s:
+        return None
+    try:
+        return _dt.date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def _long_date(d: _dt.date) -> str:
+    return f"{d.strftime('%B')} {d.day}, {d.year}"
+
+
+def _iso_week(d: _dt.date) -> tuple[int, int]:
+    y, w, _ = d.isocalendar()
+    return y, w
+
+
+def brief_card_copy(new_date: str, today: str | None = None) -> tuple[str, str]:
+    """Index card title and description from the brief's new_date vs today."""
+    today_d = _parse_iso_date(today if today is not None else clock.today_iso())
+    brief_d = _parse_iso_date(new_date)
+    if today_d is None or brief_d is None or _iso_week(today_d) == _iso_week(brief_d):
+        return _WEEK_BRIEF_TITLE, _WEEK_BRIEF_DESC
+    title = f"Latest brief (dated {_long_date(brief_d)})"
+    return title, _LATEST_BRIEF_DESC
+
+
 def render_index(title: str, updated: str, rows: list[dict],
                  has_scores: bool, has_brief: bool, older: str = "",
-                 my_site: str = "", carried_over_notice: bool = False,
-                 scan_no_brief_notice: bool = False,
-                 stale_run_notice: bool = False) -> str:
+                 my_site: str = "", stale_run_notice: bool = False,
+                 brief_card: tuple[str, str] | None = None) -> str:
     cards = []
     if rows:
         items = "\n".join(_site_card(r, compact=True, my_site=my_site) for r in rows)
@@ -242,29 +280,17 @@ def render_index(title: str, updated: str, rows: list[dict],
             '<p class="more"><a href="scores.html">See every finding and fix</a></p>'
         )
     if has_brief:
-        if stale_run_notice or carried_over_notice:
-            brief_ttl = "Latest brief"
-            brief_desc = "The most recent weekly brief Gambit could build."
-        else:
-            brief_ttl = "This week's brief"
-            brief_desc = (
-                "What changed since last week. The first week saves a starting point."
-            )
+        brief_ttl, brief_desc = brief_card or (_WEEK_BRIEF_TITLE, _WEEK_BRIEF_DESC)
         cards.append(
             f'<a class="card" href="this-week.html"><b class="ttl">{brief_ttl}</b>'
             f'<span class="desc">{brief_desc}</span></a>'
         )
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
-    notice_parts: list[str] = []
+    scan_notice = ""
     if stale_run_notice:
         stale_text = _STALE_RUN_NOTICE if has_brief else _STALE_BRIEF_UNREAD_NOTICE
-        notice_parts.append(f'<p class="notice">{_esc(stale_text)}</p>')
-    if carried_over_notice:
-        notice_parts.append(f'<p class="notice">{_esc(_CARRIED_OVER_NOTICE)}</p>')
-    if scan_no_brief_notice:
-        notice_parts.append(f'<p class="notice">{_esc(_INDEX_NO_BRIEF_NOTICE)}</p>')
-    scan_notice = "".join(notice_parts)
+        scan_notice = f'<p class="notice">{_esc(stale_text)}</p>'
     body = (
         f'<p class="eyebrow">Gambit</p>'
         f"<h1>{_esc(title)}</h1>"
@@ -308,18 +334,9 @@ _STALE_BRIEF_UNREAD_NOTICE = (
     "The latest weekly brief could not be read, so it is not shown."
 )
 
-_CARRIED_OVER_NOTICE = (
-    "The latest weekly scan did not produce a new brief. This page shows the most recent one."
-)
-
-_INDEX_NO_BRIEF_NOTICE = (
-    "The latest weekly scan did not produce a brief."
-)
-
-
 def render_brief(title: str, payload: dict, back: str = "index.html",
                  my_site: str = "", stale_run_notice: bool = False,
-                 carried_over_notice: bool = False) -> str:
+                 brief_eyebrow: str = _WEEK_BRIEF_TITLE) -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
     tracked_raw = totals.get("watchlist") or totals.get("scanned") or len(events)
@@ -355,21 +372,13 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
             empty = '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
         blocks.append(empty)
     board = "\n".join(blocks)
-    notice_parts: list[str] = []
+    notice = ""
     if stale_run_notice:
-        notice_parts.append(f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>')
-    if carried_over_notice:
-        notice_parts.append(f'<p class="notice">{_esc(_CARRIED_OVER_NOTICE)}</p>')
-    notice = "".join(notice_parts)
-    eyebrow = (
-        "Latest brief"
-        if stale_run_notice or carried_over_notice
-        else "This week's brief"
-    )
+        notice = f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>'
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"
-        f'<p class="eyebrow">{eyebrow}</p>'
+        f'<p class="eyebrow">{brief_eyebrow}</p>'
         f"<h1>{_esc(title)}</h1>"
         f'<p class="sub">{_esc(when)}What changed, and how each site scored.</p>'
         f'<div class="summary">'

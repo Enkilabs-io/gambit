@@ -8,7 +8,9 @@ import re
 import tempfile
 from pathlib import Path
 
+import clock
 import nocode
+import pages_site
 
 PASSED: list[str] = []
 
@@ -705,7 +707,18 @@ def test_site_archived_brief_keeps_cohort_label():
               f"<h1>{current_title}</h1>" not in old_archived)
 
 
-def test_site_stale_notice_when_scan_failed_no_new_brief():
+def test_brief_card_copy_same_week_vs_older_week():
+    check("same ISO week uses This week's brief",
+          pages_site.brief_card_copy("2026-11-30", today="2026-11-30")[0]
+          == "This week's brief")
+    check("missing new_date uses This week's brief",
+          pages_site.brief_card_copy("", today="2026-11-30")[0] == "This week's brief")
+    check("older week uses Latest brief with a long date",
+          pages_site.brief_card_copy("2026-11-23", today="2026-11-30")[0]
+          == "Latest brief (dated November 23, 2026)")
+
+
+def test_site_brief_labels_from_brief_date_not_scan():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
         out = state / "data" / "output"
@@ -719,31 +732,32 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
                 "old_date": "",
                 "events": [{"domain": "rival.com", "company_name": "Rival", "score": 40,
                             "priority": "Needs Work", "label": "First scan",
-                            "summary": "Carried forward after a failed scan"}],
+                            "summary": "Older week content"}],
                 "totals": {"watchlist": 1},
             }) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
-            nocode.build_settings("", "rival.com", "After failed scan")))
-        rc = nocode.cmd_site(
-            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
+            nocode.build_settings("", "rival.com", "Older brief")))
+        orig = clock.today_iso
+        clock.today_iso = lambda: "2026-11-30"
+        try:
+            rc = nocode.cmd_site(state, site, "November 30, 2026")
+        finally:
+            clock.today_iso = orig
         week = (site / "this-week.html").read_text()
-        check("cmd_site succeeds when the scan failed and only an older brief exists", rc == 0)
-        check("this-week shows the carried-over notice after a failed scan with an older brief",
-              "The latest weekly scan did not produce a new brief" in week)
-        check("this-week does not claim the brief is unusable when the older brief is fine",
-              "did not produce a usable brief" not in week)
-        check("this-week still uses the older brief content",
-              "Carried forward after a failed scan" in week)
         index = (site / "index.html").read_text()
-        check("index labels the carried-over brief as Latest brief when scan_ok is false",
-              "Latest brief" in index and "This week's brief" not in index)
-        check("index shows the carried-over notice when the brief is from an earlier date",
-              "The latest weekly scan did not produce a new brief" in index)
-        check("this-week uses Latest brief when scan_ok is false",
-              "Latest brief" in week and "This week's brief" not in week)
+        label = "Latest brief (dated November 23, 2026)"
+        check("cmd_site succeeds with an older brief", rc == 0)
+        check("index shows no scan-failure notices",
+              "did not produce a new brief" not in index
+              and "did not produce a brief." not in index)
+        check("this-week shows no scan-failure notices", "did not produce a new brief" not in week)
+        check("index card uses Latest brief dated label",
+              label in index and "This week's brief" not in index)
+        check("this-week eyebrow matches the index card label",
+              f'<p class="eyebrow">{label}</p>' in week)
 
 
-def test_site_scan_failure_notice_on_index_when_no_brief():
+def test_site_builds_scores_without_brief_and_no_scan_notice():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
         out = state / "data" / "output"
@@ -755,15 +769,12 @@ def test_site_scan_failure_notice_on_index_when_no_brief():
                  "priority": "Needs Work", "findings": [], "error": ""},
             ]) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
-            nocode.build_settings("", "rival.com", "Failed first scan")))
-        rc = nocode.cmd_site(
-            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
+            nocode.build_settings("", "rival.com", "Scores only")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
         index = (site / "index.html").read_text()
-        check("cmd_site succeeds when the scan failed with no brief at all", rc == 0)
-        check("index shows the no-brief notice when the scan failed without a brief",
-              "The latest weekly scan did not produce a brief." in index)
-        check("index scan notice does not overstate score staleness",
-              "Some results may be from an earlier run" not in index)
+        check("cmd_site succeeds with scores but no brief", rc == 0)
+        check("index shows no scan-failure notice when there is no brief",
+              "did not produce a brief." not in index)
         check("no this-week page without any brief", not (site / "this-week.html").exists())
 
 
@@ -785,7 +796,7 @@ def test_site_index_stale_notice_when_all_briefs_unreadable():
             "<html><body><script>const PAYLOAD = [];</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Corrupt briefs")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=True)
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
         index = (site / "index.html").read_text()
         check("cmd_site succeeds when every brief file is unreadable", rc == 0)
         check("index still shows score cards when briefs are unreadable",
@@ -796,45 +807,7 @@ def test_site_index_stale_notice_when_all_briefs_unreadable():
               not (site / "this-week.html").exists())
 
 
-def test_site_scan_failure_notice_when_newest_brief_is_usable():
-    with tempfile.TemporaryDirectory() as tmp:
-        state, site = Path(tmp, "state"), Path(tmp, "_site")
-        out = state / "data" / "output"
-        out.mkdir(parents=True)
-        (out / "watchdog_mine_2026-11-30.html").write_text(
-            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
-            + json.dumps({
-                "list_name": "mine",
-                "cohort_label": "This week",
-                "new_date": "2026-11-30",
-                "old_date": "",
-                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 50,
-                            "priority": "Needs Work", "label": "First scan",
-                            "summary": "Fresh brief despite late scan failure"}],
-                "totals": {"watchlist": 1},
-            }) + ";</script></body></html>")
-        (state / "settings.json").write_text(json.dumps(
-            nocode.build_settings("", "rival.com", "Late scan failure")))
-        rc = nocode.cmd_site(
-            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
-        week = (site / "this-week.html").read_text()
-        check("cmd_site succeeds when the scan failed but the newest brief parses", rc == 0)
-        check("this-week shows no scan notice when the brief is dated today",
-              "did not produce a new brief" not in week
-              and "did not produce a brief." not in week)
-        check("this-week does not show stale-run wording when the brief is usable",
-              "did not produce a usable brief" not in week)
-        index = (site / "index.html").read_text()
-        check("index keeps This week's brief when Slack failed but the brief is fresh",
-              "This week's brief" in index and "Latest brief" not in index)
-        check("index shows no scan notice when the brief matches the run date",
-              "did not produce a new brief" not in index
-              and "did not produce a brief." not in index)
-        check("this-week eyebrow stays This week's brief on Slack-only failure",
-              "This week's brief" in week and "Latest brief" not in week)
-
-
-def test_site_index_shows_no_scan_notices_when_scan_ok():
+def test_site_this_week_brief_labels_same_week():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
         out = state / "data" / "output"
@@ -850,20 +823,21 @@ def test_site_index_shows_no_scan_notices_when_scan_ok():
                 "totals": {"watchlist": 1},
             }) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
-            nocode.build_settings("", "rival.com", "Scan ok")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=True)
+            nocode.build_settings("", "rival.com", "Same week")))
+        orig = clock.today_iso
+        clock.today_iso = lambda: "2026-11-30"
+        try:
+            rc = nocode.cmd_site(state, site, "November 30, 2026")
+        finally:
+            clock.today_iso = orig
         index = (site / "index.html").read_text()
-        check("cmd_site succeeds on a good scan", rc == 0)
-        check("index shows no scan-failure notice when scan_ok is true",
-              "did not produce a new brief" not in index
-              and "did not produce a brief." not in index)
-        check("index shows no stale-run notice when scan_ok is true",
-              "did not produce a usable brief" not in index)
         week = (site / "this-week.html").read_text()
-        check("index uses This week's brief when scan_ok is true",
+        check("cmd_site succeeds for a brief in the same week as today", rc == 0)
+        check("index uses This week's brief when dates share an ISO week",
               "This week's brief" in index)
-        check("this-week uses This week's brief when scan_ok is true",
-              "This week's brief" in week and "Latest brief" not in week)
+        check("this-week eyebrow is This week's brief in the same ISO week",
+              '<p class="eyebrow">This week\'s brief</p>' in week
+              and "Latest brief" not in week)
 
 
 def test_site_builds_with_non_numeric_totals_and_score():
@@ -957,9 +931,15 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
             "<html><body><script>const PAYLOAD = null;</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Previous brief fallback")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        orig = clock.today_iso
+        clock.today_iso = lambda: "2026-11-30"
+        try:
+            rc = nocode.cmd_site(state, site, "November 30, 2026")
+        finally:
+            clock.today_iso = orig
         index = (site / "index.html").read_text()
         week = (site / "this-week.html").read_text()
+        label = "Latest brief (dated November 23, 2026)"
         check("cmd_site publishes the older brief when the newest payload is broken", rc == 0)
         check("this-week.html comes from the older week",
               "Older week content" in week and "2026-11-23" in week)
@@ -967,10 +947,10 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
               "The latest run did not produce a usable brief" in week)
         check("index shows a stale-run notice when the newest brief is broken",
               "The latest run did not produce a usable brief" in index)
-        check("index uses Latest brief when the newest brief is broken",
-              "Latest brief" in index and "This week's brief" not in index)
-        check("this-week eyebrow is Latest brief when the newest brief is broken",
-              "Latest brief" in week and week.index("Latest brief") < week.index("<h1>"))
+        check("index card label follows the readable brief date",
+              label in index and "This week's brief" not in index)
+        check("this-week eyebrow matches the dated Latest brief label",
+              f'<p class="eyebrow">{label}</p>' in week)
         check("the broken newest brief is not copied into briefs",
               not (site / "briefs" / "watchdog_mine_2026-11-30.html").exists())
 
