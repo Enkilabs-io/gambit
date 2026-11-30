@@ -591,7 +591,8 @@ def test_partial_coverage_lines_are_plain_text():
                                     path=md, partial=[line])
         body = md.read_text(encoding="utf-8")
         check("partial gap line is listed", "llms" in body and "acme.test" in body)
-        check("partial gap is not wrapped in backticks", f"`{line}`" not in body)
+        check("partial gap escapes the check label", "llms\\_txt" in body)
+        check("partial gap does not backtick the domain", "`acme.test" not in body)
 
 
 # ── per-watchlist config ────────────────────────────────────────────────────────

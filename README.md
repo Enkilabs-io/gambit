@@ -236,7 +236,7 @@ Gambit only reads public pages and declares itself in the user agent. Per domain
 ## Troubleshooting
 
 - **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.`, `198.18.` or `198.19.` confirms it. Set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell) only in that case. See "Privacy and network notes" above.
-- **Sites show "Refused: the host resolves to a private or reserved address" even for public names.** Same as the bullet above: DNS returned a fake private IP, not a true DNS outage. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)" or "HTTPS request failed".
+- **Sites show "Refused: the host resolves to a private or reserved address" even for public names.** Same as the bullet above: DNS returned a fake private IP, not a true DNS outage. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)".
 - **Every site is "Unreachable (timeout or DNS)" though `example.com` resolves on the host.** DNS works but the container has no route to the internet (connect timeout). Under Docker Compose this often means broken DNS inside the container: fix Docker DNS, or use the Python path on the host.
 - **`pip install` says "externally managed environment".** Create and activate the virtual environment first (`python3 -m venv .venv && . .venv/bin/activate`). On Debian or Ubuntu install `python3-venv` first.
 

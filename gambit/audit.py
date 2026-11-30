@@ -725,6 +725,15 @@ def enrich_audit(a: DomainAudit) -> None:
     a.llms_txt_starter = compute_llms_txt_starter(a)
     
 
+def _refused_message(domain: str) -> str:
+    from netguard import refusal_switch_hint_applies
+    msg = ("Refused: the host resolves to a private or reserved address. "
+           "See Troubleshooting in the README.")
+    if refusal_switch_hint_applies(domain):
+        msg += " If Troubleshooting confirms fake private DNS, set GAMBIT_ALLOW_PRIVATE_NETWORKS=1."
+    return msg
+
+
 # ---------------------------------------------------------------------------
 # Per-domain runner
 # ---------------------------------------------------------------------------
@@ -743,18 +752,18 @@ def audit_domain(domain: str, company_name: str = "",
             # loop is an answer, never a reason to scan the site over HTTP.
             failure = getattr(session, "last_fetch_failure", "transport")
             if failure == "blocked":
-                a.error = ("Refused: the host resolves to a private or reserved address. "
-                           "Compare with python3 -c \"import socket; print(socket.gethostbyname('example.com'))\": "
-                           "if that also starts with 10., 172.16-31., 192.168., or 198.18/19., your network may "
-                           "use fake IPs (some VPNs and proxies do). Only then set GAMBIT_ALLOW_PRIVATE_NETWORKS=1; "
-                           "see the README.")
+                a.error = _refused_message(d)
                 return a
             if failure != "transport":
                 a.error = "HTTPS request failed (not retried over HTTP)"
                 return a
             hp = fetch(f"http://{d}/", session)
             if hp is None:
-                a.error = "Unreachable (timeout or DNS)"
+                failure = getattr(session, "last_fetch_failure", "transport")
+                if failure == "blocked":
+                    a.error = _refused_message(d)
+                else:
+                    a.error = "Unreachable (timeout or DNS)"
                 return a
         if hp.status_code >= 500 or hp.status_code == 429:
             # A temporary server error is a scan gap, not a site with no signals.

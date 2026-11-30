@@ -444,8 +444,8 @@ def test_dns_rebinding_peer_check():
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     port = srv.server_address[1]
-    orig = netguard.host_is_public
-    netguard.host_is_public = lambda h: True  # pretend DNS said "public"
+    orig = netguard.assert_host_public_for_fetch
+    netguard.assert_host_public_for_fetch = lambda h: None  # hop check passes; dial/peer still guard
     try:
         try:
             netguard.guarded_session().get(f"http://127.0.0.1:{port}/x", timeout=3)
@@ -455,7 +455,7 @@ def test_dns_rebinding_peer_check():
         check("a connection that lands on a private address is refused", blocked)
         check("no request reached the private server", hits == [])
     finally:
-        netguard.host_is_public = orig
+        netguard.assert_host_public_for_fetch = orig
         srv.shutdown()
 
 
@@ -466,8 +466,8 @@ def test_private_address_is_never_dialed():
     lst.listen(5)
     lst.setblocking(False)
     port = lst.getsockname()[1]
-    orig = netguard.host_is_public
-    netguard.host_is_public = lambda h: True  # pretend the hop check said "public"
+    orig = netguard.assert_host_public_for_fetch
+    netguard.assert_host_public_for_fetch = lambda h: None  # hop check passes; dial/peer still guard
     try:
         try:
             netguard.guarded_session().get(f"http://127.0.0.1:{port}/x", timeout=3)
@@ -482,7 +482,7 @@ def test_private_address_is_never_dialed():
         check("a private address is refused before connecting", blocked)
         check("no TCP connection was even opened", not dialed)
     finally:
-        netguard.host_is_public = orig
+        netguard.assert_host_public_for_fetch = orig
         lst.close()
 
 
