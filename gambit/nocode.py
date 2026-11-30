@@ -25,11 +25,23 @@ import shutil
 import sys
 from pathlib import Path
 
+from pages_site import (
+    assert_clean,
+    extract_json,
+    render_brief,
+    render_index,
+    render_scores,
+    sort_rows,
+)
+
 MAX_SITES = 25
 MAX_TITLE = 60
 DEFAULT_TITLE = "My competitors"
 LIST_NAME = "mine"
 _TITLE_RE = re.compile(r"[A-Za-z0-9 .,&'()/+_-]{1,%d}" % MAX_TITLE)
+MAX_COMPANY = 40
+_COMPANY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,&'+_-]{0,%d}" % (MAX_COMPANY - 1))
+_NAMED_SITE_RE = re.compile(r"^(.+?)\s+\(([^()]+)\)$")
 _LABEL_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 _ROBOTS_META = '<meta name="robots" content="noindex">'
@@ -72,7 +84,35 @@ def clean_site(raw: str) -> str:
 
 def split_sites(raw: str) -> list[str]:
     """Commas, spaces, semicolons or new lines all separate sites."""
-    return [p for p in re.split(r"[\s,;]+", raw or "") if p]
+    return [host for host, _name in parse_sites(raw)]
+
+
+def clean_company_name(raw: str) -> str:
+    text = " ".join((raw or "").split())
+    if not text:
+        raise InputError("A company name cannot be blank when you type one in.")
+    if not _COMPANY_RE.fullmatch(text) or len(text) > MAX_COMPANY:
+        raise InputError("A company name can use letters, numbers, spaces and simple punctuation, "
+                         f"up to {MAX_COMPANY} characters.")
+    return text
+
+
+def parse_sites(raw: str) -> list[tuple[str, str]]:
+    """Each item is a website, or a name and website like Payman (paymanai.com).
+
+    Commas, semicolons and new lines always separate items. Spaces still
+    separate bare websites, so "rival.com other.io" keeps working.
+    """
+    chunks = [p.strip() for p in re.split(r"[,;\n]+", raw or "") if p.strip()]
+    found: list[tuple[str, str]] = []
+    for chunk in chunks:
+        named = _NAMED_SITE_RE.fullmatch(chunk)
+        if named:
+            found.append((clean_site(named.group(2)), clean_company_name(named.group(1))))
+            continue
+        for part in chunk.split():
+            found.append((clean_site(part), ""))
+    return found
 
 
 def _short(text: str) -> str:
@@ -93,10 +133,14 @@ def clean_title(raw: str) -> str:
 def build_settings(my_site: str, competitors: str, title: str) -> dict:
     mine = clean_site(my_site) if (my_site or "").strip() else ""
     rivals: list[str] = []
-    for part in split_sites(competitors):
-        host = clean_site(part)
-        if host != mine and host not in rivals:
+    names: dict[str, str] = {}
+    for host, name in parse_sites(competitors):
+        if host == mine:
+            continue
+        if host not in rivals:
             rivals.append(host)
+        if name:
+            names[host] = name
     if not rivals:
         raise InputError("Type at least one competitor website, like rival.com")
     if len(rivals) + (1 if mine else 0) > MAX_SITES:
@@ -107,7 +151,8 @@ def build_settings(my_site: str, competitors: str, title: str) -> dict:
         title_text = DEFAULT_TITLE
     else:
         title_text = clean_title(title_text)
-    return {"version": 1, "my_site": mine, "competitors": rivals, "title": title_text}
+    return {"version": 1, "my_site": mine, "competitors": rivals, "title": title_text,
+            "company_names": names}
 
 
 def load_saved(state: Path) -> dict | None:
@@ -116,8 +161,13 @@ def load_saved(state: Path) -> dict | None:
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     # Saved settings are re-checked, so a hand edit cannot slip past the form's rules.
-    return build_settings(data.get("my_site", ""), " ".join(data.get("competitors") or []),
-                          data.get("title", ""))
+    names = data.get("company_names") or {}
+    parts = []
+    for host in data.get("competitors") or []:
+        label = (names.get(host) or "").strip()
+        parts.append(f"{label} ({host})" if label else host)
+    cfg = build_settings(data.get("my_site", ""), ", ".join(parts), data.get("title", ""))
+    return cfg
 
 
 def write_watchlist(cfg: dict, path: Path) -> None:
@@ -127,8 +177,9 @@ def write_watchlist(cfg: dict, path: Path) -> None:
         w.writerow(["domain", "company_name"])
         if cfg["my_site"]:
             w.writerow([cfg["my_site"], "You"])
+        names = cfg.get("company_names") or {}
         for host in cfg["competitors"]:
-            w.writerow([host, ""])
+            w.writerow([host, names.get(host, "")])
 
 
 def user_agent(repo: str) -> str:
@@ -222,27 +273,6 @@ def cmd_settings(state: Path) -> int:
     return 0
 
 
-PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>{title} · Gambit</title>
-<style>
-body{{font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;max-width:680px;margin:48px auto;padding:0 20px;color:#1d1d1f}}
-h1{{font-size:28px;margin:0 0 4px}} .sub{{color:#6e6e73;margin:0 0 32px}}
-a.card{{display:block;padding:18px 20px;margin:0 0 12px;border:1px solid #d2d2d7;border-radius:12px;text-decoration:none;color:inherit}}
-a.card:hover{{border-color:#0071e3}} a.card b{{display:block;font-size:18px}} a.card span{{color:#6e6e73}}
-ul{{padding-left:20px}} footer{{margin-top:40px;color:#6e6e73;font-size:13px}}
-</style></head><body>
-<h1>{title}</h1>
-<p class="sub">Updated {updated}. Gambit checks these sites again every Monday.</p>
-{cards}
-{older}
-<footer>Made with <a href="https://github.com/Enkilabs-io/gambit">Gambit</a>, free and MIT licensed.</footer>
-</body></html>
-"""
-
-
 def _ensure_noindex(path: Path) -> None:
     text = path.read_text(encoding="utf-8")
     if _ROBOTS_RE.search(text):
@@ -253,41 +283,56 @@ def _ensure_noindex(path: Path) -> None:
     path.write_text(text[:m.end()] + "\n" + _ROBOTS_META + text[m.end():], encoding="utf-8")
 
 
+def _write_page(path: Path, text: str) -> None:
+    assert_clean(text)
+    path.write_text(text, encoding="utf-8")
+
+
 def cmd_site(state: Path, out: Path, updated: str) -> int:
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
+    title = cfg.get("title") or DEFAULT_TITLE
     if out.exists():
         shutil.rmtree(out)
     (out / "briefs").mkdir(parents=True)
-    cards = []
+    rows: list[dict] = []
+    has_scores = False
     audit_html = data / "audit" / "ai_readiness_audit.html"
     if audit_html.exists():
-        shutil.copyfile(audit_html, out / "scores.html")
-        _ensure_noindex(out / "scores.html")
-        cards.append('<a class="card" href="scores.html"><b>Scores now</b>'
-                     '<span>How ready each site is for AI assistants, out of 100, and what to fix.</span></a>')
-    briefs = sorted(data.glob(f"watchdog_{LIST_NAME}_*.html"), reverse=True)
+        payload = extract_json(audit_html.read_text(encoding="utf-8"), "DATA")
+        if isinstance(payload, list) and payload:
+            rows = sort_rows(payload)
+            _write_page(out / "scores.html", render_scores(title, rows))
+            has_scores = True
+        else:
+            shutil.copyfile(audit_html, out / "scores.html")
+            _ensure_noindex(out / "scores.html")
+            has_scores = True
+    briefs = sorted(data.glob("watchdog_*.html"), reverse=True)
+    has_brief = False
     for b in briefs:
         dest = out / "briefs" / b.name
-        shutil.copyfile(b, dest)
-        _ensure_noindex(dest)
-    if briefs:
-        shutil.copyfile(briefs[0], out / "this-week.html")
-        _ensure_noindex(out / "this-week.html")
-        cards.append('<a class="card" href="this-week.html"><b>This week\'s brief</b>'
-                     '<span>What changed since last week. The first week saves a starting point.</span></a>')
+        raw = b.read_text(encoding="utf-8")
+        brief = extract_json(raw, "PAYLOAD")
+        if isinstance(brief, dict):
+            _write_page(dest, render_brief(title, brief))
+        else:
+            dest.write_text(raw, encoding="utf-8")
+            _ensure_noindex(dest)
+        if not has_brief:
+            shutil.copyfile(dest, out / "this-week.html")
+            has_brief = True
     older = ""
     if len(briefs) > 1:
-        items = "".join(f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(b.stem.rsplit("_", 1)[-1])}</a></li>'
-                        for b in briefs[1:])
+        items = "".join(
+            f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(b.stem.rsplit("_", 1)[-1])}</a></li>'
+            for b in briefs[1:]
+        )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
-    if not cards:
-        cards.append("<p>No report yet. The first run may still be going.</p>")
-    page = PAGE.format(title=html.escape(cfg["title"]), updated=html.escape(updated),
-                       cards="\n".join(cards), older=older)
-    (out / "index.html").write_text(page, encoding="utf-8")
+    page = render_index(title, updated, rows, has_scores, has_brief, older)
+    _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    print(f"Site built in {out}: {len(cards)} report(s), {len(briefs)} brief(s).")
+    print(f"Site built in {out}: {int(has_scores) + int(has_brief)} report(s), {len(briefs)} brief(s).")
     return 0
 
 

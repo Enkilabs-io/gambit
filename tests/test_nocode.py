@@ -79,6 +79,25 @@ def test_build_settings():
             ok = True
         check(f"title {bad[:10]!r} is refused", ok)
 
+    cfg3 = nocode.build_settings(
+        "vektkey.com",
+        "Payman (paymanai.com), Credo AI (credo.ai)\nalinia.ai",
+        "Vektkey competitor watch",
+    )
+    check("Name (domain) items keep the website and the name",
+          cfg3["competitors"] == ["paymanai.com", "credo.ai", "alinia.ai"]
+          and cfg3["company_names"]["paymanai.com"] == "Payman"
+          and cfg3["company_names"]["credo.ai"] == "Credo AI"
+          and "alinia.ai" not in cfg3["company_names"])
+    check("own site is still dropped when typed as a named competitor",
+          "vektkey.com" not in cfg3["competitors"])
+    try:
+        nocode.build_settings("", "Bad<script> (rival.com)", "")
+        ok = False
+    except nocode.InputError:
+        ok = True
+    check("a hostile company name is refused", ok)
+
 
 def test_user_agent():
     check("contact is the user's own repo", nocode.user_agent("chad/gambit") ==
@@ -137,6 +156,22 @@ def test_settings_flow():
         rc, env, out = _run_settings(state, {})
         check("a hand-edited saved list is re-checked", rc == 1 and "ready=true" not in out)
 
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp, "state")
+        rc, env, out = _run_settings(state, {"GAMBIT_INPUT_COMPETITORS": "Payman (paymanai.com), Alinia (alinia.ai)",
+                                             "GAMBIT_INPUT_MY_SITE": "vektkey.com",
+                                             "GAMBIT_INPUT_TITLE": "Vektkey competitor watch"})
+        wl2 = (state / "data" / "watchlist.csv").read_text().splitlines()
+        check("named competitors land in the watchlist",
+              rc == 0 and wl2 == ["domain,company_name", "vektkey.com,You",
+                                  "paymanai.com,Payman", "alinia.ai,Alinia"])
+        saved2 = json.loads((state / "settings.json").read_text())
+        check("named competitors are saved and reused",
+              saved2["company_names"] == {"paymanai.com": "Payman", "alinia.ai": "Alinia"})
+        rc, env, out = _run_settings(state, {})
+        check("weekly run keeps the company names",
+              rc == 0 and "GAMBIT_COHORT_LABEL=Vektkey competitor watch" in env)
+
 
 def test_site():
     with tempfile.TemporaryDirectory() as tmp:
@@ -164,6 +199,84 @@ def test_site():
         check("scores page has noindex", 'name="robots" content="noindex"' in scores)
         check("existing robots meta is not doubled",
               scores.count('name="robots"') == 1)
+
+
+
+def test_site_pages():
+    """The no-code Pages site is a light, mobile-first report, not the CLI dashboard."""
+    import json
+    from pages_site import display_name
+
+    check("a bare domain still has a readable name",
+          display_name("barndoor.ai", "") == "Barndoor")
+    check("an explicit company name wins",
+          display_name("paymanai.com", "Payman") == "Payman")
+    check("You is a role, so the site name is shown",
+          display_name("vektkey.com", "You") == "Vektkey")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        data = [
+            {"domain": "vektkey.com", "company_name": "You", "ai_readiness_score": 85,
+             "priority": "Best-in-Class", "findings": ["No llms-full.txt"]},
+            {"domain": "paymanai.com", "company_name": "Payman", "ai_readiness_score": 85,
+             "priority": "Best-in-Class", "findings": []},
+            {"domain": "alinia.ai", "company_name": "Alinia", "ai_readiness_score": 25,
+             "priority": "Critical Gap", "findings": ["No llms.txt"]},
+        ]
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>AI READINESS // AI Readiness Audit</title></head>"
+            "<body><a href=\"https://enkilabs.io\">Powered by Gambit · enkilabs.io</a>"
+            f"<script>const DATA = {json.dumps(data)};</script></body></html>")
+        payload = {
+            "list_name": "mine",
+            "cohort_label": "Vektkey competitor watch (preview)",
+            "new_date": "2026-11-30",
+            "events": [
+                {"type": "first_scan", "domain": "alinia.ai", "company_name": "Alinia",
+                 "score": 25, "priority": "Critical Gap", "label": "First scan",
+                 "summary": "Initial scan"},
+                {"type": "first_scan", "domain": "vektkey.com", "company_name": "You",
+                 "score": 85, "priority": "Best-in-Class", "label": "First scan",
+                 "summary": "Initial scan"},
+            ],
+            "totals": {"watchlist": 2, "scanned": 2},
+        }
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>WATCHDOG // old</title></head><body>"
+            "<a href=\"${esc(href)}\">broken</a>"
+            f"<script>const PAYLOAD = {json.dumps(payload)};</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("vektkey.com", "Payman (paymanai.com), Alinia (alinia.ai)",
+                                  "Vektkey competitor watch (preview)")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        scores = (site / "scores.html").read_text()
+        brief = (site / "this-week.html").read_text()
+        check("polished site builds", rc == 0)
+        for name, text in (("index", index), ("scores", scores), ("this-week", brief)):
+            check(f"{name} is noindex", 'name="robots" content="noindex"' in text)
+            check(f"{name} footer points at the Gambit repo",
+                  "https://github.com/Enkilabs-io/gambit" in text)
+            check(f"{name} does not send readers to enkilabs.io", "enkilabs.io" not in text)
+            check(f"{name} has no em or en dash", "\u2014" not in text and "\u2013" not in text)
+            check(f"{name} never mentions the private-network flag",
+                  "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in text)
+        check("index and scores use the report title, not the generic audit title",
+              "Vektkey competitor watch (preview)" in index
+              and "Vektkey competitor watch (preview)" in scores
+              and "AI READINESS // AI Readiness Audit" not in scores)
+        check("company names are shown, not only domains",
+              "Payman" in scores and "Alinia" in scores and "You" in scores)
+        check("the watchlist is not labeled mine",
+              "WATCHLIST · mine" not in brief.lower() + index.lower()
+              and "watchlist name mine" not in brief.lower())
+        check("the leftover href template is not published",
+              "${esc(href)}" not in brief and "${esc(href)}" not in index)
+        check("scores use visible score chips", "Best-in-Class" in scores and "chip" in scores)
+        check("index lists the current scores", "85" in index and "Payman" in index)
 
 
 def test_ensure_noindex_not_header():

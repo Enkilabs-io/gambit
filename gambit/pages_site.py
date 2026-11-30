@@ -1,0 +1,289 @@
+"""Mobile-first GitHub Pages reports for the no-code path.
+
+The audit and briefing HTML dashboards stay as the CLI reports. The Pages
+site (index, scores, this-week) uses this lighter layout so it reads clearly
+on a phone.
+"""
+from __future__ import annotations
+
+import html
+import re
+from json import JSONDecoder
+from typing import Any
+
+GITHUB = "https://github.com/Enkilabs-io/gambit"
+_DASHES = ("\u2014", "\u2013")
+_ROBOTS = '<meta name="robots" content="noindex">'
+
+# Tiers used by the audit report. Colors stay calm and high-contrast on cream.
+_TIER = {
+    "Best-in-Class": "tier-best",
+    "AI-Ready": "tier-ready",
+    "Needs Work": "tier-work",
+    "Critical Gap": "tier-gap",
+}
+
+CSS = """
+:root{
+  --bg:#F4EDDE;
+  --card:#FFFCF6;
+  --ink:#1C1914;
+  --muted:#6B6459;
+  --line:#E3D8C4;
+  --navy:#1E2F6F;--navy-soft:#E7ECF8;
+  --best-bg:#E6F3EB;--best-ink:#0F5B38;
+  --ready-bg:#E7ECF8;--ready-ink:#1E2F6F;
+  --work-bg:#F7EED8;--work-ink:#7A4E0E;
+  --gap-bg:#F8E6E6;--gap-ink:#8B1E22;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:720px;margin:0 auto;padding:28px 20px 72px}
+.eyebrow{margin:0 0 8px;color:var(--navy);font-size:12px;font-weight:600;
+  letter-spacing:.08em;text-transform:uppercase}
+h1{margin:0 0 8px;font-size:28px;line-height:1.18;letter-spacing:-.03em;text-wrap:balance}
+.sub{margin:0 0 28px;color:var(--muted);font-size:15px}
+a{color:var(--navy)}
+a.back{display:inline-block;margin:0 0 18px;color:var(--muted);text-decoration:none;font-size:14px}
+a.back:hover{color:var(--navy)}
+.card{display:block;background:var(--card);border:1px solid var(--line);border-radius:16px;
+  padding:16px 18px;margin:0 0 12px;text-decoration:none;color:inherit}
+a.card:hover{border-color:var(--navy)}
+.card h2,.card b.ttl{display:block;margin:0 0 4px;font-size:17px;font-weight:600}
+.card p,.card span.desc{margin:0;color:var(--muted);font-size:14px}
+.row{display:flex;align-items:flex-start;gap:14px}
+.row .main{flex:1;min-width:0}
+.name{margin:0;font-size:17px;font-weight:600;line-height:1.25}
+.domain{margin:2px 0 0;color:var(--muted);font-size:13px;word-break:break-word}
+.score{flex:0 0 auto;text-align:right}
+.score b{display:block;font-size:28px;line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.score b small{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:0}
+.bar{height:6px;margin:10px 0 0;background:#E8DFD0;border-radius:99px;overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:99px;background:currentColor}
+.chip{display:inline-block;margin-top:8px;padding:3px 8px;border-radius:99px;
+  font-size:11px;font-weight:600;letter-spacing:.02em;vertical-align:middle}
+.name .chip{margin:0 0 0 6px;background:var(--navy-soft,#E7ECF8);color:var(--navy)}
+.tier-best{color:var(--best-ink)}.tier-best .chip{background:var(--best-bg);color:var(--best-ink)}
+.tier-ready{color:var(--ready-ink)}.tier-ready .chip{background:var(--ready-bg);color:var(--ready-ink)}
+.tier-work{color:var(--work-ink)}.tier-work .chip{background:var(--work-bg);color:var(--work-ink)}
+.tier-gap{color:var(--gap-ink)}.tier-gap .chip{background:var(--gap-bg);color:var(--gap-ink)}
+.find{margin:8px 0 0;color:var(--muted);font-size:13px}
+.summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 20px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.stat b{display:block;font-size:26px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.stat span{color:var(--muted);font-size:13px}
+details.card{padding:0}
+details.card>summary{list-style:none;padding:16px 18px;cursor:pointer}
+details.card>summary::-webkit-details-marker{display:none}
+details.card .extra{padding:0 18px 16px;border-top:1px solid var(--line)}
+details.card .extra ul{margin:10px 0 0;padding-left:18px}
+.event .flag{margin-top:8px}
+footer{margin-top:36px;color:var(--muted);font-size:13px}
+footer a{color:inherit}
+@media (min-width:600px){
+  h1{font-size:36px}
+  .wrap{padding:40px 24px 80px}
+  .summary{grid-template-columns:repeat(4,1fr)}
+}
+"""
+
+
+def _esc(text: Any) -> str:
+    return html.escape(str(text if text is not None else ""), quote=True)
+
+
+def _has_dash(text: str) -> bool:
+    return any(d in text for d in _DASHES)
+
+
+def footer() -> str:
+    return (f'<footer>Made with <a href="{GITHUB}">Gambit</a>, '
+            "free and MIT licensed.</footer>")
+
+
+def extract_json(text: str, const_name: str) -> Any | None:
+    """Read a `const NAME = ...` JSON value out of a generated report."""
+    m = re.search(rf"const\s+{re.escape(const_name)}\s*=\s*", text)
+    if not m:
+        return None
+    try:
+        obj, _ = JSONDecoder().raw_decode(text[m.end():])
+    except ValueError:
+        return None
+    return obj
+
+
+def is_you(company_name: str | None) -> bool:
+    return (company_name or "").strip().lower() == "you"
+
+
+def display_name(domain: str, company_name: str | None = "") -> str:
+    name = (company_name or "").strip()
+    if name and not is_you(name):
+        return name
+    label = (domain or "").split(".")[0].replace("-", " ").strip()
+    return label.title() if label else (domain or "Site")
+
+
+def tier_class(priority: str) -> str:
+    return _TIER.get(priority or "", "tier-work")
+
+
+def _shell(title: str, body: str) -> str:
+    title_t = _esc(title)
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{_ROBOTS}
+<meta name="theme-color" content="#F4EDDE">
+<title>{title_t} · Gambit</title>
+<style>{CSS}</style>
+</head><body>
+<div class="wrap">
+{body}
+{footer()}
+</div>
+</body></html>
+"""
+
+
+def render_index(title: str, updated: str, rows: list[dict],
+                 has_scores: bool, has_brief: bool, older: str = "") -> str:
+    cards = []
+    if rows:
+        items = "\n".join(_site_card(r, compact=True) for r in rows)
+        cards.append(f'<div class="board">{items}</div>')
+    if has_scores:
+        cards.append(
+            '<a class="card" href="scores.html"><b class="ttl">Scores now</b>'
+            "<span class=\"desc\">How ready each site is for AI assistants, "
+            "out of 100, and what to fix.</span></a>"
+        )
+    if has_brief:
+        cards.append(
+            '<a class="card" href="this-week.html"><b class="ttl">This week\'s brief</b>'
+            "<span class=\"desc\">What changed since last week. The first week "
+            "saves a starting point.</span></a>"
+        )
+    if not cards:
+        cards.append("<p>No report yet. The first run may still be going.</p>")
+    body = (
+        f'<p class="eyebrow">Gambit</p>'
+        f"<h1>{_esc(title)}</h1>"
+        f'<p class="sub">Updated {_esc(updated)}. Gambit checks these sites again every Monday.</p>'
+        + "\n".join(cards)
+        + older
+    )
+    return _shell(title, body)
+
+
+def render_scores(title: str, rows: list[dict]) -> str:
+    n = len(rows)
+    avg = round(sum(int(r.get("ai_readiness_score") or 0) for r in rows) / n) if n else 0
+    board = "\n".join(_site_card(r, compact=False) for r in rows)
+    body = (
+        f'<a class="back" href="index.html">Back to overview</a>'
+        f'<p class="eyebrow">Scores now</p>'
+        f"<h1>{_esc(title)}</h1>"
+        f'<p class="sub">How ready each site is for AI assistants, out of 100.</p>'
+        f'<div class="summary">'
+        f'<div class="stat"><b>{avg}</b><span>Average score</span></div>'
+        f'<div class="stat"><b>{n}</b><span>Sites scored</span></div>'
+        f"</div>"
+        f'<div class="board">{board}</div>'
+    )
+    return _shell(title, body)
+
+
+def render_brief(title: str, payload: dict) -> str:
+    events = list(payload.get("events") or [])
+    totals = payload.get("totals") or {}
+    tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
+    date = payload.get("new_date") or ""
+    items = "\n".join(_event_card(ev) for ev in events) or (
+        '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
+    )
+    body = (
+        f'<a class="back" href="index.html">Back to overview</a>'
+        f'<p class="eyebrow">This week\'s brief</p>'
+        f"<h1>{_esc(title)}</h1>"
+        f'<p class="sub">{_esc(date + " baseline. " if date else "")}'
+        "What changed, and how each site scored.</p>"
+        f'<div class="summary">'
+        f'<div class="stat"><b>{int(tracked)}</b><span>Sites tracked</span></div>'
+        f'<div class="stat"><b>{len(events)}</b><span>Events this cycle</span></div>'
+        f"</div>"
+        f'<div class="board">{items}</div>'
+    )
+    return _shell(title, body)
+
+
+def _site_card(row: dict, compact: bool) -> str:
+    domain = row.get("domain") or ""
+    name = display_name(domain, row.get("company_name"))
+    score = int(row.get("ai_readiness_score") or 0)
+    priority = row.get("priority") or ""
+    klass = tier_class(priority)
+    findings = row.get("findings") or []
+    finding = findings[0] if findings and not compact else ""
+    href = f"https://{domain}" if domain else ""
+    name_html = _esc(name)
+    if href:
+        name_html = f'<a href="{_esc(href)}" rel="noopener">{name_html}</a>'
+    if is_you(row.get("company_name")):
+        name_html += ' <span class="chip you">You</span>'
+    extra = f'<p class="find">{_esc(finding)}</p>' if finding else ""
+    return (
+        f'<article class="card {klass}">'
+        f'<div class="row"><div class="main">'
+        f'<p class="name">{name_html}</p>'
+        f'<p class="domain">{_esc(domain)}</p>'
+        f'<div class="bar"><i style="width:{max(0, min(score, 100))}%"></i></div>'
+        f'{extra}</div>'
+        f'<div class="score"><b>{score}<small>/100</small></b>'
+        f'<span class="chip">{_esc(priority)}</span></div></div></article>'
+    )
+
+
+def _event_card(ev: dict) -> str:
+    domain = ev.get("domain") or ""
+    name = display_name(domain, ev.get("company_name"))
+    score = ev.get("score")
+    priority = ev.get("priority") or ""
+    label = ev.get("label") or ev.get("type") or "Update"
+    summary = ev.get("summary") or ""
+    klass = tier_class(priority)
+    score_html = ""
+    if score is not None and str(score) != "":
+        try:
+            n = int(score)
+            score_html = (f'<div class="score"><b>{n}<small>/100</small></b>'
+                          f'<span class="chip">{_esc(priority)}</span></div>')
+        except (TypeError, ValueError):
+            score_html = ""
+    return (
+        f'<article class="card event {klass}">'
+        f'<div class="row"><div class="main">'
+        f'<p class="name">{_esc(name)}'
+        f'{" <span class=\"chip you\">You</span>" if is_you(ev.get("company_name")) else ""}</p>'
+        f'<p class="domain">{_esc(domain)}</p>'
+        f'<p class="find">{_esc(label)}. {_esc(summary)}</p>'
+        f'</div>{score_html}</div></article>'
+    )
+
+
+def sort_rows(rows: list[dict]) -> list[dict]:
+    return sorted(
+        rows,
+        key=lambda r: (-int(r.get("ai_readiness_score") or 0), (r.get("domain") or "")),
+    )
+
+
+def assert_clean(text: str) -> None:
+    """Invariants for every published Pages file."""
+    if _has_dash(text):
+        raise ValueError("published page contains an em or en dash")
+    if "GAMBIT_ALLOW_PRIVATE_NETWORKS" in text:
+        raise ValueError("published page mentions GAMBIT_ALLOW_PRIVATE_NETWORKS")
