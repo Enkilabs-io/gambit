@@ -350,9 +350,12 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     briefs = sorted(data.glob(f"watchdog_{LIST_NAME}_*.html"), key=_brief_date, reverse=True)
     has_brief = False
     published: list[Path] = []
+    stale_run = False
     for b in briefs:
         brief = extract_json(b.read_text(encoding="utf-8"), "PAYLOAD")
         if not isinstance(brief, dict):
+            if not has_brief:
+                stale_run = True
             continue
         dest = out / "briefs" / b.name
         archived_title = (brief.get("cohort_label") or "").strip() or title
@@ -360,7 +363,12 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         published.append(b)
         if not has_brief:
             # Newest brief is also the top-level this-week page.
-            _write_page(out / "this-week.html", render_brief(title, brief, back="index.html", my_site=my_site))
+            _write_page(
+                out / "this-week.html",
+                render_brief(
+                    title, brief, back="index.html", my_site=my_site, stale_run_notice=stale_run,
+                ),
+            )
             has_brief = True
     older = ""
     if len(published) > 1:
@@ -372,7 +380,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     page = render_index(title, updated, rows, has_scores, has_brief, older, my_site=my_site)
     _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
-    print(f"Site built in {out}: {int(has_scores) + int(has_brief)} report(s), {len(briefs)} brief(s).")
+    print(f"Site built in {out}: {int(has_scores) + int(has_brief)} report(s), {len(published)} brief(s).")
     return 0
 
 

@@ -89,6 +89,8 @@ details.card .extra ul{margin:10px 0 0;padding-left:18px}
 .chip.sev-major{background:var(--gap-bg);color:var(--gap-ink)}
 .chip.sev-notable{background:var(--work-bg);color:var(--work-ink)}
 .chip.sev-info{background:#EDE7DA;color:var(--muted)}
+.notice{background:var(--work-bg);border:1px solid var(--line);border-radius:16px;
+  padding:14px 16px;margin:0 0 20px;color:var(--work-ink);font-size:14px;line-height:1.45}
 footer{margin-top:36px;color:var(--muted);font-size:13px}
 footer a{color:inherit}
 @media (min-width:600px){
@@ -265,8 +267,13 @@ def render_scores(title: str, rows: list[dict], my_site: str = "") -> str:
     return _shell(title, body)
 
 
+_STALE_RUN_NOTICE = (
+    "The latest run did not produce a usable brief. This page shows the last good week."
+)
+
+
 def render_brief(title: str, payload: dict, back: str = "index.html",
-                 my_site: str = "") -> str:
+                 my_site: str = "", stale_run_notice: bool = False) -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
     tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
@@ -301,8 +308,10 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
             empty = '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
         blocks.append(empty)
     board = "\n".join(blocks)
+    notice = f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>' if stale_run_notice else ""
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
+        f"{notice}"
         f'<p class="eyebrow">This week\'s brief</p>'
         f"<h1>{_esc(title)}</h1>"
         f'<p class="sub">{_esc(when)}What changed, and how each site scored.</p>'

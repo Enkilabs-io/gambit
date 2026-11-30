@@ -718,6 +718,8 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
         check("cmd_site publishes the older brief when the newest payload is broken", rc == 0)
         check("this-week.html comes from the older week",
               "Older week content" in week and "2026-11-23" in week)
+        check("this-week shows a stale-run notice when the newest brief is broken",
+              "The latest run did not produce a usable brief" in week)
         check("index advertises this week's brief", "This week's brief" in index)
         check("the broken newest brief is not copied into briefs",
               not (site / "briefs" / "watchdog_mine_2026-11-30.html").exists())
