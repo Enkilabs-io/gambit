@@ -308,7 +308,13 @@ def test_site_pages():
         (out / "audit").mkdir(parents=True)
         data = [
             {"domain": "up.com", "company_name": "Up", "ai_readiness_score": 80,
-             "priority": "AI-Ready", "findings": ["Fine"], "error": "",
+             "priority": "AI-Ready",
+             "findings": ["No llms-full.txt", "Missing Open Graph tags"],
+             "recommended_actions": [
+                 {"fix": "Add llms-full.txt", "impact": "medium", "category": "llms-full.txt"},
+                 {"fix": "Add Open Graph tags", "impact": "low", "category": "meta"},
+             ],
+             "error": "",
              "failed_checks": ["hiring"]},
             {"domain": "down.com", "company_name": "Down", "ai_readiness_score": 0,
              "priority": "Critical Gap", "findings": [], "error": "timed out"},
@@ -343,7 +349,7 @@ def test_site_pages():
         # Put a typographic dash into a finding and a summary by editing DATA/PAYLOAD
         audit = (out / "audit" / "ai_readiness_audit.html").read_text()
         (out / "audit" / "ai_readiness_audit.html").write_text(
-            audit.replace("Fine", "Fine " + "–" + " note"))
+            audit.replace("Missing Open Graph tags", "Missing Open Graph tags " + "–" + " note"))
         brief = (out / "watchdog_mine_2026-11-30.html").read_text()
         # already has events empty; coverage and page changes should still show
         rc = nocode.cmd_site(state, site, "November 30, 2026")
@@ -353,6 +359,10 @@ def test_site_pages():
               and "Unavailable" in scores and "Average score" in scores)
         check("a finished score is kept when only an extra check failed",
               "Some extra checks did not finish: hiring." in scores and "80" in scores)
+        check("the scores page lists every finding and recommended fix",
+              "No llms-full.txt" in scores and "Missing Open Graph tags" in scores
+              and "Add llms-full.txt" in scores and "Add Open Graph tags" in scores
+              and "What to fix" in scores)
         check("the average ignores a failed audit", ">80<" in scores or "80" in scores)
         check("the brief reports coverage and cited page changes",
               "Scan coverage" in week and "down.com" in week

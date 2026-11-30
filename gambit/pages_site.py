@@ -70,6 +70,11 @@ a.card:hover{border-color:var(--navy)}
 .tier-work{color:var(--work-ink)}.tier-work .chip{background:var(--work-bg);color:var(--work-ink)}
 .tier-gap{color:var(--gap-ink)}.tier-gap .chip{background:var(--gap-bg);color:var(--gap-ink)}
 .find{margin:8px 0 0;color:var(--muted);font-size:13px}
+details.more{margin-top:10px}
+details.more>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--navy)}
+ul.finds{margin:8px 0 0;padding:0 0 0 1.15em}
+ul.finds li{margin:0 0 6px;color:var(--muted);font-size:13px;line-height:1.45}
+.tag{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--ink)}
 .summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 20px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
 .stat b{display:block;font-size:26px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
@@ -272,6 +277,48 @@ def is_failed(row: dict) -> bool:
     return bool((row.get("error") or "").strip())
 
 
+def _fixes(row: dict, compact: bool) -> str:
+    """List every finding and recommended action on the scores page."""
+    findings = [str(item) for item in (row.get("findings") or []) if item]
+    raw_actions = row.get("recommended_actions") or []
+    checks = [str(item) for item in (row.get("failed_checks") or []) if item]
+    if compact:
+        if not findings:
+            return ""
+        return f'<p class="find">{_esc(findings[0])}</p>'
+    parts: list[str] = []
+    if findings:
+        items = "".join(f"<li>{_esc(item)}</li>" for item in findings)
+        parts.append(f'<ul class="finds">{items}</ul>')
+    action_items = []
+    for action in raw_actions:
+        if isinstance(action, dict):
+            fix = action.get("fix") or ""
+            meta = " ".join(part for part in (action.get("category") or "", action.get("impact") or "") if part)
+            if not fix:
+                continue
+            if meta:
+                action_items.append(
+                    f'<li><span class="tag">{_esc(meta)}</span> {_esc(fix)}</li>'
+                )
+            else:
+                action_items.append(f"<li>{_esc(fix)}</li>")
+        elif action:
+            action_items.append(f"<li>{_esc(action)}</li>")
+    if action_items:
+        parts.append('<p class="find">Recommended fixes</p>'
+                     f'<ul class="finds">{"".join(action_items)}</ul>')
+    if checks:
+        finished = "Some extra checks did not finish: " + ", ".join(checks) + "."
+        parts.append(f'<p class="find">{_esc(finished)}</p>')
+    if not parts:
+        return ""
+    body = "".join(parts)
+    if len(findings) <= 1 and not action_items:
+        return body
+    return f'<details class="more"><summary>What to fix</summary>{body}</details>'
+
+
 def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     domain = row.get("domain") or ""
     name = display_name(domain, row.get("company_name"), my_site)
@@ -295,15 +342,7 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     score = int(row.get("ai_readiness_score") or 0)
     priority = row.get("priority") or ""
     klass = tier_class(priority)
-    findings = row.get("findings") or []
-    finding = findings[0] if findings and not compact else ""
-    checks = [str(c) for c in (row.get("failed_checks") or []) if c]
-    notes = []
-    if finding:
-        notes.append(finding)
-    if checks and not compact:
-        notes.append("Some extra checks did not finish: " + ", ".join(checks) + ".")
-    extra = "".join(f'<p class="find">{_esc(n)}</p>' for n in notes)
+    extra = _fixes(row, compact)
     return (
         f'<article class="card {klass}">'
         f'<div class="row"><div class="main">'
