@@ -305,7 +305,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         payload = extract_json(audit_html.read_text(encoding="utf-8"), "DATA")
         rows = sort_rows(payload) if isinstance(payload, list) else []
         _write_page(out / "scores.html", render_scores(title, rows, my_site=my_site))
-        has_scores = True
+        has_scores = bool(rows)
     def _brief_date(path: Path) -> str:
         return path.stem.rsplit("_", 1)[-1]
 

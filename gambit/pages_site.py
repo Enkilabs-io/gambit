@@ -95,16 +95,19 @@ footer a{color:inherit}
 """
 
 
+_PRIVATE_NET_SETTING = "GAMBIT_ALLOW_PRIVATE_NETWORKS"
+
+
 def _plain(text: Any) -> str:
     """Visible text with typographic dashes folded to ASCII hyphen."""
-    return str(text if text is not None else "").replace("—", "-").replace("–", "-")
+    s = str(text if text is not None else "").replace("—", "-").replace("–", "-")
+    if _PRIVATE_NET_SETTING in s:
+        s = s.replace(_PRIVATE_NET_SETTING, "")
+    return s
 
 
 def _esc(text: Any) -> str:
     return html.escape(_plain(text), quote=True)
-
-
-_PRIVATE_NET_SETTING = "GAMBIT_ALLOW_PRIVATE_NETWORKS"
 _REFUSAL_PAGES = (
     "Refused: the site or a redirect resolves to a private or reserved address."
 )
@@ -326,7 +329,10 @@ def _fixes(row: dict, compact: bool) -> str:
         parts.append('<p class="find">Recommended fixes</p>'
                      f'<ul class="finds">{"".join(action_items)}</ul>')
     if checks:
-        finished = "Some extra checks did not finish: " + ", ".join(checks) + "."
+        finished = (
+            "These checks did not finish: " + ", ".join(checks)
+            + ". Affected results may be incomplete."
+        )
         parts.append(f'<p class="find">{_esc(finished)}</p>')
     if not parts:
         return ""

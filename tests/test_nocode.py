@@ -339,7 +339,11 @@ def test_site_pages():
                 "domain": "up.com", "company_name": "Up", "has_changes": True,
                 "pages": [{"page_type": "watchlist", "url": "https://up.com/",
                            "status": "changed",
-                           "changes": [{"field": "title", "old": "Old", "new": "New " + "\u2013" + " dash"}]}]
+                           "changes": [
+                               {"field": "title", "old": "Old", "new": "New " + "\u2013" + " dash"},
+                               {"field": "title", "old": "Before", "new": "Notes on "
+                                + "GAMBIT_ALLOW_PRIVATE_NETWORKS" + " in docs"},
+                           ]}],
             }],
         }
         (out / "watchdog_mine_2026-11-30.html").write_text(
@@ -361,7 +365,8 @@ def test_site_pages():
         check("a failed audit is not scored as zero", rc == 0 and "n/a" in scores
               and "Unavailable" in scores and "Average score" in scores)
         check("a finished score is kept when only an extra check failed",
-              "Some extra checks did not finish: hiring." in scores and "80" in scores)
+              "These checks did not finish: hiring." in scores
+              and "Affected results may be incomplete." in scores and "80" in scores)
         check("the scores page lists every finding and recommended fix",
               "No llms-full.txt" in scores and "Missing Open Graph tags" in scores
               and "Add llms-full.txt" in scores and "Add Open Graph tags" in scores
@@ -372,6 +377,9 @@ def test_site_pages():
               and "Cited page changes" in week and "https://up.com/" in week
               and "title: Old to New" in week
               and "Score 70 to 80 (+10)" in week)
+        check("page-change text that names the private-network switch still publishes",
+              "Notes on" in week and "in docs" in week
+              and "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in week)
         check("the brief is not labeled a baseline when a prior week exists",
               "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
         # hiring-only failed_checks must not hide a real score
@@ -451,6 +459,25 @@ def test_site_refused_audit_error_on_pages():
               "Scan coverage" in week and "private or reserved address" in week)
         check("published HTML never names GAMBIT_ALLOW_PRIVATE_NETWORKS",
               "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in combined)
+
+
+def test_site_index_hides_scores_when_audit_empty():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps("not-a-list") + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Empty audit test")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds when audit JSON is not a list", rc == 0)
+        check("scores.html is still written when the audit file exists",
+              (site / "scores.html").is_file())
+        check("index does not link to Scores now when there are no rows",
+              "Scores now" not in index)
 
 
 def test_ensure_noindex_not_header():
