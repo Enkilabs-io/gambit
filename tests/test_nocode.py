@@ -691,6 +691,69 @@ def test_site_archived_brief_keeps_cohort_label():
               f"<h1>{current_title}</h1>" not in old_archived)
 
 
+def test_site_stale_notice_when_scan_failed_no_new_brief():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-23.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Last good week",
+                "new_date": "2026-11-23",
+                "old_date": "",
+                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 40,
+                            "priority": "Needs Work", "label": "First scan",
+                            "summary": "Carried forward after a failed scan"}],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "After failed scan")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        week = (site / "this-week.html").read_text()
+        check("cmd_site succeeds when the scan failed and only an older brief exists", rc == 0)
+        check("this-week shows a stale-run notice after a failed scan with no new brief",
+              "The latest run did not produce a usable brief" in week)
+        check("this-week still uses the older brief content",
+              "Carried forward after a failed scan" in week)
+
+
+def test_page_change_url_escapes_non_http_schemes():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        evil = "javascript:alert(1)"
+        payload = {
+            "list_name": "mine",
+            "cohort_label": "Brief",
+            "new_date": "2026-11-30",
+            "old_date": "",
+            "events": [],
+            "totals": {"watchlist": 1},
+            "page_changes": [{
+                "domain": "rival.com", "company_name": "Rival", "has_changes": True,
+                "pages": [{
+                    "page_type": "watchlist",
+                    "url": evil,
+                    "status": "changed",
+                    "changes": [{"field": "title", "old": "a", "new": "b"}],
+                }],
+            }],
+        }
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps(payload) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Brief")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        week = (site / "this-week.html").read_text()
+        check("page-change urls with non-http schemes do not become links", rc == 0
+              and 'href="javascript:' not in week
+              and evil in week)
+
+
 def test_site_uses_previous_brief_when_newest_payload_broken():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")

@@ -10,6 +10,7 @@ import html
 import re
 from json import JSONDecoder
 from typing import Any
+from urllib.parse import urlparse
 
 GITHUB = "https://github.com/Enkilabs-io/gambit"
 _DASHES = ("\u2014", "\u2013")
@@ -484,6 +485,16 @@ def _movers(rows: list[dict], my_site: str = "") -> str:
     return "<h2>Score movement</h2>\n" + "\n".join(cards)
 
 
+def _http_page_href(url: str) -> str | None:
+    cleaned = (url or "").strip()
+    if not cleaned:
+        return None
+    scheme = (urlparse(cleaned).scheme or "").lower()
+    if scheme not in ("http", "https"):
+        return None
+    return cleaned
+
+
 def _page_changes(rows: list[dict], my_site: str = "") -> str:
     changed = []
     for rec in rows:
@@ -500,7 +511,13 @@ def _page_changes(rows: list[dict], my_site: str = "") -> str:
             label = {"owned": "Your site", "pinned": "Monitored page", "watchlist": "Homepage"}.get(
                 page.get("page_type") or "", page.get("page_type") or "page")
             if url:
-                bits.append(f'<p class="find"><a href="{_esc(url)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</p>')
+                href = _http_page_href(url)
+                if href:
+                    bits.append(
+                        f'<p class="find"><a href="{_esc(href)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</p>'
+                    )
+                else:
+                    bits.append(f'<p class="find">{_esc(url)} ({_esc(label)})</p>')
             else:
                 bits.append(f'<p class="find">{_esc(label)}</p>')
             details = []

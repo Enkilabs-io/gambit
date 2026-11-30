@@ -328,7 +328,7 @@ def _write_page(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_site(state: Path, out: Path, updated: str) -> int:
+def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
     title = cfg.get("title") or DEFAULT_TITLE
@@ -366,7 +366,11 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
             _write_page(
                 out / "this-week.html",
                 render_brief(
-                    title, brief, back="index.html", my_site=my_site, stale_run_notice=stale_run,
+                    title,
+                    brief,
+                    back="index.html",
+                    my_site=my_site,
+                    stale_run_notice=stale_run or not scan_ok,
                 ),
             )
             has_brief = True
@@ -393,10 +397,16 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--state", required=True, type=Path)
     t.add_argument("--out", required=True, type=Path)
     t.add_argument("--updated", required=True)
+    t.add_argument(
+        "--scan-ok",
+        type=lambda v: str(v).lower() not in ("false", "0", "no"),
+        default=True,
+        help="Whether the weekly scan step succeeded (default: true).",
+    )
     a = p.parse_args(argv)
     if a.cmd == "settings":
         return cmd_settings(a.state)
-    return cmd_site(a.state, a.out, a.updated)
+    return cmd_site(a.state, a.out, a.updated, scan_ok=a.scan_ok)
 
 
 if __name__ == "__main__":
