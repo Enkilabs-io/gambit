@@ -231,7 +231,8 @@ def _shell(title: str, body: str) -> str:
 
 def render_index(title: str, updated: str, rows: list[dict],
                  has_scores: bool, has_brief: bool, older: str = "",
-                 my_site: str = "", scan_failure_notice: bool = False,
+                 my_site: str = "", carried_over_notice: bool = False,
+                 scan_no_brief_notice: bool = False,
                  stale_run_notice: bool = False) -> str:
     cards = []
     if rows:
@@ -241,7 +242,7 @@ def render_index(title: str, updated: str, rows: list[dict],
             '<p class="more"><a href="scores.html">See every finding and fix</a></p>'
         )
     if has_brief:
-        if stale_run_notice or scan_failure_notice:
+        if stale_run_notice or carried_over_notice:
             brief_ttl = "Latest brief"
             brief_desc = "The most recent weekly brief Gambit could build."
         else:
@@ -256,12 +257,13 @@ def render_index(title: str, updated: str, rows: list[dict],
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
     notice_parts: list[str] = []
-    if stale_run_notice and has_brief:
-        notice_parts.append(f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>')
-    if scan_failure_notice:
-        notice_parts.append(
-            f'<p class="notice">{_esc(_INDEX_SCAN_FAILURE_NOTICE)}</p>'
-        )
+    if stale_run_notice:
+        stale_text = _STALE_RUN_NOTICE if has_brief else _STALE_BRIEF_UNREAD_NOTICE
+        notice_parts.append(f'<p class="notice">{_esc(stale_text)}</p>')
+    if carried_over_notice:
+        notice_parts.append(f'<p class="notice">{_esc(_CARRIED_OVER_NOTICE)}</p>')
+    if scan_no_brief_notice:
+        notice_parts.append(f'<p class="notice">{_esc(_INDEX_NO_BRIEF_NOTICE)}</p>')
     scan_notice = "".join(notice_parts)
     body = (
         f'<p class="eyebrow">Gambit</p>'
@@ -278,7 +280,7 @@ def render_scores(title: str, rows: list[dict], my_site: str = "") -> str:
     scored = [r for r in rows if not is_failed(r)]
     n = len(scored)
     if n:
-        avg = str(round(sum(_safe_int(r.get("ai_readiness_score") or 0, 0) for r in scored) / n))
+        avg = str(round(sum(_score_int(r) for r in scored) / n))
     else:
         avg = "n/a"
     board = "\n".join(_site_card(r, compact=False, my_site=my_site) for r in rows) or (
@@ -302,19 +304,22 @@ _STALE_RUN_NOTICE = (
     "The latest run did not produce a usable brief. This page shows the last good week."
 )
 
-_SCAN_FAILURE_NOTICE = (
-    "The latest weekly scan did not finish. Some results may be from an earlier run."
+_STALE_BRIEF_UNREAD_NOTICE = (
+    "The latest weekly brief could not be read, so it is not shown."
 )
 
-_INDEX_SCAN_FAILURE_NOTICE = (
-    "The latest weekly change scan did not finish, so the weekly brief may be "
-    "missing or from an earlier week."
+_CARRIED_OVER_NOTICE = (
+    "The latest weekly scan did not produce a new brief. This page shows the most recent one."
+)
+
+_INDEX_NO_BRIEF_NOTICE = (
+    "The latest weekly scan did not produce a brief."
 )
 
 
 def render_brief(title: str, payload: dict, back: str = "index.html",
                  my_site: str = "", stale_run_notice: bool = False,
-                 scan_failure_notice: bool = False) -> str:
+                 carried_over_notice: bool = False) -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
     tracked_raw = totals.get("watchlist") or totals.get("scanned") or len(events)
@@ -353,12 +358,12 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     notice_parts: list[str] = []
     if stale_run_notice:
         notice_parts.append(f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>')
-    if scan_failure_notice:
-        notice_parts.append(f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>')
+    if carried_over_notice:
+        notice_parts.append(f'<p class="notice">{_esc(_CARRIED_OVER_NOTICE)}</p>')
     notice = "".join(notice_parts)
     eyebrow = (
         "Latest brief"
-        if stale_run_notice or scan_failure_notice
+        if stale_run_notice or carried_over_notice
         else "This week's brief"
     )
     body = (
@@ -376,9 +381,23 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     return _shell(title, body)
 
 
+def _score_int(row: dict) -> int:
+    """Parsed readiness score for a row that is not failed."""
+    return _safe_int(row.get("ai_readiness_score") or 0, 0)
+
+
 def is_failed(row: dict) -> bool:
-    """True only when the audit itself failed and there is no usable score."""
-    return bool((row.get("error") or "").strip())
+    """True when the audit failed or the score is not a usable integer."""
+    if (row.get("error") or "").strip():
+        return True
+    raw = row.get("ai_readiness_score")
+    if raw is None:
+        return False
+    try:
+        int(raw)
+        return False
+    except (TypeError, ValueError):
+        return True
 
 
 def _unfinished_checks(row: dict) -> list[str]:
@@ -450,7 +469,7 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
             f'<div class="score"><b>n/a</b>'
             f'<span class="chip">Unavailable</span></div></div></article>'
         )
-    score = _safe_int(row.get("ai_readiness_score") or 0, 0)
+    score = _score_int(row)
     priority = row.get("priority") or ""
     klass = tier_class(priority)
     extra = _fixes(row, compact)
@@ -620,7 +639,7 @@ def sort_rows(rows: list[dict]) -> list[dict]:
         rows,
         key=lambda r: (
             is_failed(r),
-            -_safe_int(r.get("ai_readiness_score") or 0, 0),
+            -(_score_int(r) if not is_failed(r) else 0),
             (r.get("domain") or ""),
         ),
     )

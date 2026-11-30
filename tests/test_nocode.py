@@ -724,11 +724,12 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
             }) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "After failed scan")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        rc = nocode.cmd_site(
+            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
         week = (site / "this-week.html").read_text()
         check("cmd_site succeeds when the scan failed and only an older brief exists", rc == 0)
-        check("this-week shows a scan-failure notice after a failed scan with no new brief",
-              "The latest weekly scan did not finish" in week)
+        check("this-week shows the carried-over notice after a failed scan with an older brief",
+              "The latest weekly scan did not produce a new brief" in week)
         check("this-week does not claim the brief is unusable when the older brief is fine",
               "did not produce a usable brief" not in week)
         check("this-week still uses the older brief content",
@@ -736,8 +737,8 @@ def test_site_stale_notice_when_scan_failed_no_new_brief():
         index = (site / "index.html").read_text()
         check("index labels the carried-over brief as Latest brief when scan_ok is false",
               "Latest brief" in index and "This week's brief" not in index)
-        check("index uses the brief-focused scan-failure notice",
-              "The latest weekly change scan did not finish" in index)
+        check("index shows the carried-over notice when the brief is from an earlier date",
+              "The latest weekly scan did not produce a new brief" in index)
         check("this-week uses Latest brief when scan_ok is false",
               "Latest brief" in week and "This week's brief" not in week)
 
@@ -755,14 +756,44 @@ def test_site_scan_failure_notice_on_index_when_no_brief():
             ]) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Failed first scan")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        rc = nocode.cmd_site(
+            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
         index = (site / "index.html").read_text()
         check("cmd_site succeeds when the scan failed with no brief at all", rc == 0)
-        check("index shows a scan-failure notice when the scan failed",
-              "The latest weekly change scan did not finish" in index)
-        check("index scan-failure notice does not overstate score staleness",
+        check("index shows the no-brief notice when the scan failed without a brief",
+              "The latest weekly scan did not produce a brief." in index)
+        check("index scan notice does not overstate score staleness",
               "Some results may be from an earlier run" not in index)
         check("no this-week page without any brief", not (site / "this-week.html").exists())
+
+
+def test_site_index_stale_notice_when_all_briefs_unreadable():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([
+                {"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": 50,
+                 "priority": "Needs Work", "findings": [], "error": ""},
+            ]) + ";</script></body></html>")
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><body><script>const PAYLOAD = null;</script></body></html>")
+        (out / "watchdog_mine_2026-11-23.html").write_text(
+            "<html><body><script>const PAYLOAD = [];</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Corrupt briefs")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=True)
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds when every brief file is unreadable", rc == 0)
+        check("index still shows score cards when briefs are unreadable",
+              "rival.com" in index and "See every finding and fix" in index)
+        check("index shows the unreadable-brief notice when no brief was published",
+              "The latest weekly brief could not be read, so it is not shown." in index)
+        check("no this-week page when every brief is unreadable",
+              not (site / "this-week.html").exists())
 
 
 def test_site_scan_failure_notice_when_newest_brief_is_usable():
@@ -784,20 +815,23 @@ def test_site_scan_failure_notice_when_newest_brief_is_usable():
             }) + ";</script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Late scan failure")))
-        rc = nocode.cmd_site(state, site, "November 30, 2026", scan_ok=False)
+        rc = nocode.cmd_site(
+            state, site, "November 30, 2026", scan_ok=False, today="2026-11-30")
         week = (site / "this-week.html").read_text()
         check("cmd_site succeeds when the scan failed but the newest brief parses", rc == 0)
-        check("this-week shows a scan-failure notice",
-              "The latest weekly scan did not finish" in week)
+        check("this-week shows no scan notice when the brief is dated today",
+              "did not produce a new brief" not in week
+              and "did not produce a brief." not in week)
         check("this-week does not show stale-run wording when the brief is usable",
               "did not produce a usable brief" not in week)
         index = (site / "index.html").read_text()
-        check("index uses Latest brief when scan_ok is false",
-              "Latest brief" in index and "This week's brief" not in index)
-        check("index uses the brief-focused scan-failure notice when a brief exists",
-              "The latest weekly change scan did not finish" in index)
-        check("this-week eyebrow is Latest brief when scan_ok is false",
-              "Latest brief" in week and "This week's brief" not in week)
+        check("index keeps This week's brief when Slack failed but the brief is fresh",
+              "This week's brief" in index and "Latest brief" not in index)
+        check("index shows no scan notice when the brief matches the run date",
+              "did not produce a new brief" not in index
+              and "did not produce a brief." not in index)
+        check("this-week eyebrow stays This week's brief on Slack-only failure",
+              "This week's brief" in week and "Latest brief" not in week)
 
 
 def test_site_index_shows_no_scan_notices_when_scan_ok():
@@ -821,7 +855,8 @@ def test_site_index_shows_no_scan_notices_when_scan_ok():
         index = (site / "index.html").read_text()
         check("cmd_site succeeds on a good scan", rc == 0)
         check("index shows no scan-failure notice when scan_ok is true",
-              "The latest weekly change scan did not finish" not in index)
+              "did not produce a new brief" not in index
+              and "did not produce a brief." not in index)
         check("index shows no stale-run notice when scan_ok is true",
               "did not produce a usable brief" not in index)
         week = (site / "this-week.html").read_text()
@@ -860,7 +895,8 @@ def test_site_builds_with_non_numeric_totals_and_score():
         scores = (site / "scores.html").read_text()
         week = (site / "this-week.html").read_text()
         check("cmd_site succeeds with non-numeric watchlist and score", rc == 0)
-        check("scores page renders a zero fallback score", "<b>0<small>/100</small></b>" in scores)
+        check("scores page marks a non-numeric score as Unavailable",
+              "Unavailable" in scores and "<b>0<small>/100</small></b>" not in scores)
         check("brief page falls back tracked count to event length",
               "<b>1</b><span>Sites tracked</span>" in week)
 
@@ -1030,10 +1066,10 @@ def test_workflow_yaml():
           "AUTHORIZATION: bearer" not in text)
     scan_slack = text.find("      - name: Scan or Slack problem")
     scan_slack_run = text[scan_slack:scan_slack + 450]
-    check("scan or slack problem step emits a workflow warning",
-          "::warning title=Weekly scan or Slack problem::" in scan_slack_run)
-    check("scan or slack problem step does not fail the save job",
-          re.search(r"^\s+exit 1\s*$", scan_slack_run, re.MULTILINE) is None)
+    check("scan or slack problem step fails the save job",
+          re.search(r"^\s+exit 1\s*$", scan_slack_run, re.MULTILINE) is not None)
+    check("scan or slack problem step does not emit a workflow warning",
+          "::warning title=Weekly scan or Slack problem::" not in scan_slack_run)
 
 
 def main():

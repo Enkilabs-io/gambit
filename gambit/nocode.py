@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from pages_site import (
@@ -328,7 +329,14 @@ def _write_page(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
+def cmd_site(
+    state: Path,
+    out: Path,
+    updated: str,
+    scan_ok: bool = True,
+    today: str | None = None,
+) -> int:
+    run_date = today or datetime.now(timezone.utc).date().isoformat()
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
     title = cfg.get("title") or DEFAULT_TITLE
@@ -351,6 +359,7 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
     has_brief = False
     published: list[Path] = []
     stale_run = False
+    primary_new_date = ""
     for b in briefs:
         brief = extract_json(b.read_text(encoding="utf-8"), "PAYLOAD")
         if not isinstance(brief, dict):
@@ -362,6 +371,8 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
         _write_page(dest, render_brief(archived_title, brief, back="../index.html", my_site=my_site))
         published.append(b)
         if not has_brief:
+            primary_new_date = (brief.get("new_date") or "").strip()
+            carried_over = not scan_ok and primary_new_date != run_date
             # Newest brief is also the top-level this-week page.
             _write_page(
                 out / "this-week.html",
@@ -371,7 +382,7 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
                     back="index.html",
                     my_site=my_site,
                     stale_run_notice=stale_run,
-                    scan_failure_notice=not scan_ok,
+                    carried_over_notice=carried_over,
                 ),
             )
             has_brief = True
@@ -382,6 +393,8 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
             for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
+    carried_over = not scan_ok and has_brief and primary_new_date != run_date
+    scan_no_brief = not scan_ok and not has_brief
     page = render_index(
         title,
         updated,
@@ -390,7 +403,8 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
         has_brief,
         older,
         my_site=my_site,
-        scan_failure_notice=not scan_ok,
+        carried_over_notice=carried_over,
+        scan_no_brief_notice=scan_no_brief,
         stale_run_notice=stale_run,
     )
     _write_page(out / "index.html", page)

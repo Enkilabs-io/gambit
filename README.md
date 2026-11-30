@@ -166,7 +166,6 @@ Good to know:
 - **Get it in Slack** (optional): add a repository secret named `SLACK_WEBHOOK_URL` (Settings, then Secrets and variables, then Actions) with a Slack incoming webhook URL.
 - **It is free.** Runs use GitHub Actions minutes on your account. Public copies use no paid minutes; private ones use a few minutes a week of the free monthly allowance.
 - **Something went red?** Click the failed run. The message at the top says what to fix, usually a website typed wrong.
-- **A yellow warning instead?** The weekly change scan or the Slack message had a problem, but your report was still saved. Your report page says so too. Open the Weekly scan step to see why.
 - **If the Monday runs ever stop:** GitHub pauses scheduled runs in a public repository that has had no activity for 60 days. Open **Actions**, click **Gambit (no-code)**, then click **Enable workflow**.
 
 ## What it checks
