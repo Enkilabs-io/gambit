@@ -271,6 +271,7 @@ def brief_card_copy(new_date: str, today: str | None = None) -> tuple[str, str]:
 def render_index(title: str, updated: str, rows: list[dict],
                  has_brief: bool, older: str = "",
                  my_site: str = "", stale_run_notice: bool = False,
+                 stale_brief_notice: bool = False,
                  brief_card: tuple[str, str] | None = None) -> str:
     cards = []
     if rows:
@@ -291,6 +292,8 @@ def render_index(title: str, updated: str, rows: list[dict],
     if stale_run_notice:
         stale_text = _STALE_RUN_NOTICE if has_brief else _STALE_BRIEF_UNREAD_NOTICE
         scan_notice = f'<p class="notice">{_esc(stale_text)}</p>'
+    if stale_brief_notice and has_brief:
+        scan_notice += f'<p class="notice">{_esc(_SCAN_DID_NOT_FINISH)}</p>'
     body = (
         f'<p class="eyebrow">Gambit</p>'
         f"<h1>{_esc(title)}</h1>"
@@ -334,8 +337,13 @@ _STALE_BRIEF_UNREAD_NOTICE = (
     "The latest weekly brief could not be read, so it is not shown."
 )
 
+_SCAN_DID_NOT_FINISH = (
+    "The latest weekly scan did not finish, so this is the most recent brief."
+)
+
 def render_brief(title: str, payload: dict, back: str = "index.html",
                  my_site: str = "", stale_run_notice: bool = False,
+                 stale_brief_notice: bool = False,
                  brief_eyebrow: str = _WEEK_BRIEF_TITLE) -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
@@ -375,6 +383,8 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     notice = ""
     if stale_run_notice:
         notice = f'<p class="notice">{_esc(_STALE_RUN_NOTICE)}</p>'
+    if stale_brief_notice:
+        notice += f'<p class="notice">{_esc(_SCAN_DID_NOT_FINISH)}</p>'
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"

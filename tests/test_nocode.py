@@ -1010,6 +1010,55 @@ def test_title_updates():
               rc == 0 and "ready=false" in out)
 
 
+def test_site_stale_brief_notice_when_scan_did_not_finish():
+    msg = "The latest weekly scan did not finish, so this is the most recent brief."
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-23.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Prior week",
+                "new_date": "2026-11-23",
+                "old_date": "",
+                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 40,
+                            "priority": "Needs Work", "label": "First scan",
+                            "summary": "Still the latest brief on disk"}],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Stale brief notice")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026", stale_brief=True)
+        index = (site / "index.html").read_text()
+        week = (site / "this-week.html").read_text()
+        check("cmd_site succeeds with stale_brief set", rc == 0)
+        check("index shows scan-did-not-finish notice when stale_brief is true", msg in index)
+        check("this-week shows scan-did-not-finish notice when stale_brief is true", msg in week)
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "new_date": "2026-11-30",
+                "old_date": "",
+                "events": [],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "No stale notice")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        week = (site / "this-week.html").read_text()
+        check("default stale_brief does not show scan-did-not-finish on index", msg not in index)
+        check("default stale_brief does not show scan-did-not-finish on this-week", msg not in week)
+        check("stale_brief false string does not enable notice", rc == 0)
+
+
 def test_workflow_yaml():
     root = Path(__file__).resolve().parent.parent
     text = (root / ".github/workflows/gambit.yml").read_text(encoding="utf-8")
@@ -1071,6 +1120,19 @@ def test_workflow_yaml():
           re.search(r"^\s+exit 1\s*$", scan_slack_run, re.MULTILINE) is not None)
     check("scan or slack problem step does not emit a workflow warning",
           "::warning title=Weekly scan or Slack problem::" not in scan_slack_run)
+    check("scan job notes the scan start before the weekly scan",
+          "      - name: Note the scan start" in text)
+    record = text.find("      - name: Record scan step result")
+    record_run = text[record:record + 900]
+    check("record scan step writes stale_brief output",
+          'stale_brief=' in record_run and 'watchdog_mine_*.html' in record_run
+          and 'gambit-scan-start' in record_run)
+    build = text.find("      - name: Build your report page")
+    build_chunk = text[build:build + 400]
+    check("build step passes stale brief through env",
+          "GAMBIT_STALE_BRIEF: ${{ steps.scan_ok.outputs.stale_brief }}" in build_chunk)
+    check("build step passes --stale-brief to site",
+          '--stale-brief "$GAMBIT_STALE_BRIEF"' in build_chunk)
 
 
 def main():

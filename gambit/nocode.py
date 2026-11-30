@@ -332,7 +332,8 @@ def _write_page(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_site(state: Path, out: Path, updated: str | None = None) -> int:
+def cmd_site(state: Path, out: Path, updated: str | None = None,
+             stale_brief: bool = False) -> int:
     if not updated:
         updated = long_date(_dt.date.fromisoformat(clock.today_iso()))
     data = state / "data" / "output"
@@ -379,6 +380,7 @@ def cmd_site(state: Path, out: Path, updated: str | None = None) -> int:
                     back="index.html",
                     my_site=my_site,
                     stale_run_notice=stale_run,
+                    stale_brief_notice=stale_brief,
                     brief_eyebrow=brief_label[0],
                 ),
             )
@@ -398,6 +400,7 @@ def cmd_site(state: Path, out: Path, updated: str | None = None) -> int:
         older,
         my_site=my_site,
         stale_run_notice=stale_run,
+        stale_brief_notice=stale_brief and has_brief,
         brief_card=brief_label if has_brief else None,
     )
     _write_page(out / "index.html", page)
@@ -415,10 +418,11 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--state", required=True, type=Path)
     t.add_argument("--out", required=True, type=Path)
     t.add_argument("--updated", default=None)
+    t.add_argument("--stale-brief", default="false")
     a = p.parse_args(argv)
     if a.cmd == "settings":
         return cmd_settings(a.state)
-    return cmd_site(a.state, a.out, a.updated)
+    return cmd_site(a.state, a.out, a.updated, stale_brief=(a.stale_brief == "true"))
 
 
 if __name__ == "__main__":
