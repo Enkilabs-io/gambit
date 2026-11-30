@@ -227,11 +227,18 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
     change_html = _page_changes(payload.get("page_changes") or [])
     if change_html:
         blocks.append(change_html)
+    mover_html = _movers(payload.get("movers") or [])
+    if mover_html:
+        blocks.append(mover_html)
     cover_html = _coverage(payload.get("unreachable_domains") or [], payload.get("gaps") or [])
     if cover_html:
         blocks.append(cover_html)
     if not blocks:
-        blocks.append('<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>')
+        if old_date and old_date != "baseline":
+            empty = '<div class="card"><p>No changes were detected this week.</p></div>'
+        else:
+            empty = '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
+        blocks.append(empty)
     board = "\n".join(blocks)
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
@@ -325,6 +332,31 @@ def _event_card(ev: dict) -> str:
         f'</div>{score_html}</div></article>'
     )
 
+
+
+
+def _movers(rows: list[dict]) -> str:
+    if not rows:
+        return ""
+    cards = []
+    for m in rows:
+        domain = m.get("domain") or ""
+        name = display_name(domain, m.get("company_name"))
+        start = m.get("from")
+        end = m.get("to")
+        delta = m.get("delta")
+        try:
+            delta_n = int(delta)
+            sign = "+" if delta_n > 0 else ""
+            delta_txt = f"{sign}{delta_n}"
+        except (TypeError, ValueError):
+            delta_txt = _plain(delta)
+        cards.append(
+            f'<article class="card"><p class="name">{_esc(name)}</p>'
+            f'<p class="domain">{_esc(domain)}</p>'
+            f'<p class="find">Score {_esc(start)} to {_esc(end)} ({_esc(delta_txt)}).</p></article>'
+        )
+    return "<h2>Score movement</h2>\n" + "\n".join(cards)
 
 
 def _page_changes(rows: list[dict]) -> str:

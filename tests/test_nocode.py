@@ -315,6 +315,7 @@ def test_site_pages():
             "new_date": "2026-11-30",
             "events": [],
             "totals": {"watchlist": 2, "scanned": 1},
+            "movers": [{"domain": "up.com", "company_name": "Up", "from": 70, "to": 80, "delta": 10, "priority": "AI-Ready"}],
             "unreachable_domains": ["down.com"],
             "gaps": [],
             "page_changes": [{
@@ -348,7 +349,8 @@ def test_site_pages():
         check("the brief reports coverage and cited page changes",
               "Scan coverage" in week and "down.com" in week
               and "Cited page changes" in week and "https://up.com/" in week
-              and "title: Old to New" in week)
+              and "title: Old to New" in week
+              and "Score 70 to 80 (+10)" in week)
         check("the brief is not labeled a baseline when a prior week exists",
               "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
         # hiring-only failed_checks must not hide a real score
