@@ -843,6 +843,24 @@ def test_site_this_week_brief_labels_same_week():
               and "Latest brief" not in week)
 
 
+def test_site_default_updated_from_clock():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        state.mkdir()
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Clock date")))
+        orig = clock.today_iso
+        clock.today_iso = lambda: "2026-11-30"
+        try:
+            rc = nocode.cmd_site(state, site)
+        finally:
+            clock.today_iso = orig
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds with default updated date", rc == 0)
+        check("index Updated line uses clock today in long form",
+              "Updated November 30, 2026" in index)
+
+
 def test_site_builds_with_non_numeric_totals_and_score():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")

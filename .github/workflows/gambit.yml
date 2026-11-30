@@ -119,7 +119,7 @@ jobs:
         if: steps.settings.outputs.ready == 'true'
         env:
           PYTHONPATH: gambit
-        run: python gambit/nocode.py site --state state --out _site --updated "$(date -u '+%B %-d, %Y')"
+        run: python gambit/nocode.py site --state state --out _site
 
       - name: Keep a downloadable copy
         if: steps.settings.outputs.ready == 'true'

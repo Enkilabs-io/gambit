@@ -249,7 +249,7 @@ def _parse_iso_date(raw: str) -> _dt.date | None:
         return None
 
 
-def _long_date(d: _dt.date) -> str:
+def long_date(d: _dt.date) -> str:
     return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
@@ -264,7 +264,7 @@ def brief_card_copy(new_date: str, today: str | None = None) -> tuple[str, str]:
     brief_d = _parse_iso_date(new_date)
     if today_d is None or brief_d is None or _iso_week(today_d) == _iso_week(brief_d):
         return _WEEK_BRIEF_TITLE, _WEEK_BRIEF_DESC
-    title = f"Latest brief (dated {_long_date(brief_d)})"
+    title = f"Latest brief (dated {long_date(brief_d)})"
     return title, _LATEST_BRIEF_DESC
 
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime as _dt
 import html
 import ipaddress
 import json
@@ -25,10 +26,12 @@ import shutil
 import sys
 from pathlib import Path
 
+import clock
 from pages_site import (
     assert_clean,
     brief_card_copy,
     extract_json,
+    long_date,
     render_brief,
     render_index,
     render_scores,
@@ -329,7 +332,9 @@ def _write_page(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def cmd_site(state: Path, out: Path, updated: str) -> int:
+def cmd_site(state: Path, out: Path, updated: str | None = None) -> int:
+    if not updated:
+        updated = long_date(_dt.date.fromisoformat(clock.today_iso()))
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
     title = cfg.get("title") or DEFAULT_TITLE
@@ -409,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
     t = sub.add_parser("site")
     t.add_argument("--state", required=True, type=Path)
     t.add_argument("--out", required=True, type=Path)
-    t.add_argument("--updated", required=True)
+    t.add_argument("--updated", default=None)
     a = p.parse_args(argv)
     if a.cmd == "settings":
         return cmd_settings(a.state)
