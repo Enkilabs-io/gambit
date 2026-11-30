@@ -200,6 +200,33 @@ def _note_failure(session, kind: str) -> None:
         pass
 
 
+def _blocked_non_public_in_chain(exc: BaseException | None) -> bool:
+    """True when a BlockedNonPublicHost is nested in urllib3 or requests wrappers."""
+    from netguard import BlockedNonPublicHost
+
+    if exc is None:
+        return False
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, BlockedNonPublicHost):
+            return True
+        for link in (cur.__cause__, cur.__context__):
+            if isinstance(link, BaseException):
+                stack.append(link)
+        reason = getattr(cur, "reason", None)
+        if isinstance(reason, BaseException):
+            stack.append(reason)
+        for arg in cur.args:
+            if isinstance(arg, BaseException):
+                stack.append(arg)
+    return False
+
+
 def fetch(url: str, session: requests.Session, retries: int = 2,
           max_bytes: int = MAX_BODY_BYTES) -> requests.Response | None:
     """Fetch url with per-host politeness delay and up to `retries` retries
@@ -231,14 +258,19 @@ def fetch(url: str, session: requests.Session, retries: int = 2,
             r._content_consumed = True  # type: ignore[attr-defined]
             r.body_truncated = total >= max_bytes  # type: ignore[attr-defined]
             return r
-        except (requests.Timeout, requests.ConnectionError):
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if _blocked_non_public_in_chain(exc):
+                _note_failure(session, "blocked")
+                return None
             # Timeouts and resets are transient more often than not - retry.
             if attempt < retries:
                 time.sleep(delays[min(attempt, len(delays) - 1)])
-        except requests.RequestException:
+        except requests.RequestException as exc:
             # Anything else (bad URL, too many redirects, a refused https to
             # http redirect) is not going to heal on retry - bail immediately.
-            _note_failure(session, "other")
+            # A resolved private or reserved address is noted separately so the
+            # scan can say why, instead of a bare failure.
+            _note_failure(session, "blocked" if _blocked_non_public_in_chain(exc) else "other")
             return None
     _note_failure(session, "transport")  # timeouts and resets on every attempt
     return None
@@ -722,6 +754,14 @@ def enrich_audit(a: DomainAudit) -> None:
     a.llms_txt_starter = compute_llms_txt_starter(a)
     
 
+def _refused_message() -> str:
+    return (
+        "Refused: the site or a redirect resolves to a private or reserved address. "
+        "Only on a trusted fake-IP or private network, see GAMBIT_ALLOW_PRIVATE_NETWORKS "
+        "under Troubleshooting in the README."
+    )
+
+
 # ---------------------------------------------------------------------------
 # Per-domain runner
 # ---------------------------------------------------------------------------
@@ -738,12 +778,20 @@ def audit_domain(domain: str, company_name: str = "",
             # Plain HTTP only when HTTPS cannot be reached at all (DNS, connect,
             # TLS, timeout). A refused HTTPS to HTTP redirect or a redirect
             # loop is an answer, never a reason to scan the site over HTTP.
-            if getattr(session, "last_fetch_failure", "transport") != "transport":
+            failure = getattr(session, "last_fetch_failure", "transport")
+            if failure == "blocked":
+                a.error = _refused_message()
+                return a
+            if failure != "transport":
                 a.error = "HTTPS request failed (not retried over HTTP)"
                 return a
             hp = fetch(f"http://{d}/", session)
             if hp is None:
-                a.error = "Unreachable (timeout or DNS)"
+                failure = getattr(session, "last_fetch_failure", "transport")
+                if failure == "blocked":
+                    a.error = _refused_message()
+                else:
+                    a.error = "Unreachable (timeout or DNS)"
                 return a
         if hp.status_code >= 500 or hp.status_code == 429:
             # A temporary server error is a scan gap, not a site with no signals.

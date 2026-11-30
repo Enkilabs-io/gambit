@@ -10,7 +10,12 @@ Gambit scans a list of domains for public signals aimed at AI crawlers and assis
 
 ## Get the code
 
-Clone this repository (use the Clone button on its GitHub page) and open a terminal in the folder it creates. Every command below runs from that folder.
+```bash
+git clone https://github.com/Enkilabs-io/gambit.git
+cd gambit
+```
+
+Every command below runs from that folder.
 
 ## Try the demo (no config)
 
@@ -42,12 +47,30 @@ pip install -r requirements.txt
 make demo
 ```
 
+## Scan your own list now (about 2 minutes, no keys)
+
+The demo uses fictional data. To see real results for sites you choose, without setting up Slack or email:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)
+```
+
+Put your own domains in `data/watchlist.csv` (replace the example rows).
+
+```bash
+make audit
+```
+
+Then open `data/output/audit/ai_readiness_audit.html` in a browser (an Excel copy sits next to it). Add your own domain to the list to see where you stand next to them. The weekly digest below adds history: its first run saves a baseline, and each later run reports what changed.
+
 ## Run the weekly digest
 
 1. Make a watchlist: a CSV with a `domain` column and an optional `company_name` column. See `examples/watchlist.csv`. A file saved by Excel as "CSV UTF-8" works as is.
 
    ```bash
-   (umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)   # private; then edit it
+   (umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)   # private; then edit it
    ```
 
    Replace the example domains with the sites you actually want to watch. Each entry is scanned as written: `www.example.com` and `example.com` count as different hosts.
@@ -105,7 +128,7 @@ docker compose run --rm gambit run
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-(umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)
+(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)
 (umask 077 && cp .env.example .env)   # edit it; readable only by you
 make dry-run                      # preview: delivers nothing and saves no scan or digest (it may leave an empty history folder and lock file)
 make run                          # scan and deliver
@@ -214,6 +237,13 @@ Gambit only reads public pages and declares itself in the user agent. Per domain
 - Generated HTML reports are self-contained: opening one loads nothing from the network (no web fonts, scripts or images), and a content security policy in each report blocks outside requests. Reports carry a small "Powered by Gambit" footer link by default. Set `GAMBIT_REPORT_FOOTER=0` to hide it.
 - Cloud metadata and link-local addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::/32`, and the Alibaba, Azure and Oracle metadata endpoints) are refused on every hop and on the connected address even when `GAMBIT_ALLOW_PRIVATE_NETWORKS=1`, so a watched site cannot redirect the scanner at an instance's credentials. That switch opens internal addresses, including private ranges such as `10.0.0.0/8` or `192.168.0.0/16` and loopback, while cloud metadata addresses stay blocked.
 - The scanner refuses to fetch hosts that resolve to private, loopback, link-local or reserved addresses, checks again on every redirect, and dials only the address it validated (so DNS rebinding is refused too). To keep that check meaningful, the scanner ignores `HTTP_PROXY`/`HTTPS_PROXY` and always connects directly. Delivery is direct too: Slack posts straight to `hooks.slack.com` (set `GAMBIT_SLACK_USE_PROXY=1` only if you can reach Slack solely through `HTTPS_PROXY`), and email connects straight to your `SMTP_HOST`. If you sit behind a proxy that answers DNS with fake private IPs (some VPN and "fake-IP" proxy setups do), set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1`, and only then.
+
+## Troubleshooting
+
+- **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.`, `198.18.` or `198.19.` points to this cause. Confirm that your VPN, proxy or sandbox is the one answering DNS that way and that you trust it before you set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell): the switch lets Gambit reach private and loopback addresses for every watched host. See "Privacy and network notes" above.
+- **Sites show "Refused: the site or a redirect resolves to a private or reserved address".** A private answer for `example.com` usually means a fake-IP VPN, proxy or sandbox, but confirm that with your network setup first (run the `example.com` check from the bullet above). If `example.com` resolves publicly, a site or its redirect really points at a private address and you should NOT set the switch. If you do turn it on, `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` lets Gambit reach private and loopback addresses for every watched host, so use it only on a network you trust. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)".
+- **Every site is "Unreachable (timeout or DNS)" though `example.com` resolves on the host.** Check name resolution inside the container and connectivity separately. For resolution, for example: `docker compose run --rm --entrypoint python3 gambit -c "import socket; print(socket.gethostbyname('example.com'))"` (the service name is `gambit` in `docker-compose.yml`). If that fails or differs from the host, fix Docker DNS or networking. If resolution works but fetches still time out, the container may have no route to the internet; fix Docker networking or use the Python path on the host.
+- **`pip install` says "externally managed environment".** Create and activate the virtual environment first (`python3 -m venv .venv && . .venv/bin/activate`). On Debian or Ubuntu install `python3-venv` first.
 
 ## Development
 

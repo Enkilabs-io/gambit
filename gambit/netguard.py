@@ -54,7 +54,11 @@ def _polite_wait(host: str) -> None:
 
 
 class BlockedHost(requests.exceptions.InvalidURL):
-    """Raised instead of sending a request to a non-public address."""
+    """Raised for policy blocks that are not a DNS or transport failure."""
+
+
+class BlockedNonPublicHost(BlockedHost):
+    """Raised when a name resolved and any answer is private or reserved."""
 
 
 def _private_allowed() -> bool:
@@ -160,44 +164,70 @@ def ascii_host(host: str | None) -> str:
         return ""
 
 
-def host_is_public(host: str | None) -> bool:
-    """True only if every address `host` resolves to is a public address."""
+def _host_resolution_unusable(host: str | None) -> str | None:
+    """None if the host may be fetched; else 'dns', 'reserved' or 'empty'."""
     host = (host or "").strip().strip("[]").lower()
     if _private_allowed():
-        # Internal hosts are allowed, metadata and link-local never are.
         if not host:
-            return False
+            return "empty"
         try:
-            return not _always_blocked(ipaddress.ip_address(host))
+            if _always_blocked(ipaddress.ip_address(host)):
+                return "reserved"
+            return None
         except ValueError:
             pass
         try:
             infos = socket.getaddrinfo(host, None)
         except (socket.gaierror, UnicodeError, OSError):
-            return True  # the connection itself will fail
-        return not any(_addr_blocked(info[4][0]) for info in infos)
+            return "dns"
+        if any(_addr_blocked(info[4][0]) for info in infos):
+            return "reserved"
+        return None
     if not host:
-        return False
+        return "empty"
     try:
-        return _ip_is_public(ipaddress.ip_address(host))
+        if _ip_is_public(ipaddress.ip_address(host)):
+            return None
+        return "reserved"
     except ValueError:
         pass
     if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        return False
+        return "reserved"
     try:
         infos = socket.getaddrinfo(host, None)
     except (socket.gaierror, UnicodeError, OSError):
-        return False
+        return "dns"
     addrs = {info[4][0] for info in infos}
     if not addrs:
-        return False
+        return "dns"
     for a in addrs:
         try:
             if not _ip_is_public(ipaddress.ip_address(a.split("%", 1)[0])):
-                return False
+                return "reserved"
         except ValueError:
-            return False
-    return True
+            return "reserved"
+    return None
+
+
+def host_is_public(host: str | None) -> bool:
+    """True only if every address `host` resolves to is a public address."""
+    issue = _host_resolution_unusable(host)
+    if issue is None:
+        return True
+    if issue == "dns" and _private_allowed():
+        return True  # the connection itself will fail
+    return False
+
+
+def assert_host_public_for_fetch(host: str | None) -> None:
+    """Refuse non-public resolved addresses; DNS failures are transport errors."""
+    issue = _host_resolution_unusable(host)
+    if issue is None:
+        return
+    host = (host or "").strip().strip("[]")
+    if issue == "dns":
+        raise requests.exceptions.ConnectionError(f"DNS resolution failed for {host!r}")
+    raise BlockedNonPublicHost(f"refusing to fetch a non-public host: {host}")
 
 
 def _check_peer(sock) -> None:
@@ -211,7 +241,7 @@ def _check_peer(sock) -> None:
         try:
             sock.close()
         finally:
-            raise BlockedHost("refusing to talk to a non-public address")
+            raise BlockedNonPublicHost("refusing to talk to a non-public address")
 
 
 def _validated_addresses(host: str, port: int) -> list[str]:
@@ -237,7 +267,7 @@ def _validated_addresses(host: str, port: int) -> list[str]:
         except ValueError:
             ok = False
         if not ok:
-            raise BlockedHost("refusing to connect to a non-public address")
+            raise BlockedNonPublicHost("refusing to connect to a non-public address")
     return addrs
 
 
@@ -293,8 +323,7 @@ class PublicOnlyAdapter(HTTPAdapter):
 
     def send(self, request, **kwargs):  # called for every hop, redirects included
         host = urlparse(request.url).hostname
-        if not host_is_public(host):
-            raise BlockedHost(f"refusing to fetch a non-public host: {host}")
+        assert_host_public_for_fetch(host)
         _polite_wait((host or "").lower())
         resp = super().send(request, **kwargs)
         if resp.is_redirect:
@@ -302,6 +331,13 @@ class PublicOnlyAdapter(HTTPAdapter):
             # Discard it unread, so a hostile redirect cannot exhaust memory.
             resp._content = b""
             resp._content_consumed = True
+            # Drop the connection instead of returning it to the pool with
+            # an unread body: a same-host redirect (for example /sitemap.xml
+            # to /sitemap_index.xml) would otherwise reuse a connection that
+            # is still mid-response and fail with ResponseNotReady.
+            conn = getattr(resp.raw, "connection", None)
+            if conn is not None:
+                conn.close()
             resp.close()
         elif not kwargs.get("stream"):
             # A non-streamed request would load the whole body; cap it.
