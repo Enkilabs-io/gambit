@@ -294,6 +294,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
     title = cfg.get("title") or DEFAULT_TITLE
+    my_site = cfg.get("my_site") or ""
     if out.exists():
         shutil.rmtree(out)
     (out / "briefs").mkdir(parents=True)
@@ -303,7 +304,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     if audit_html.exists():
         payload = extract_json(audit_html.read_text(encoding="utf-8"), "DATA")
         rows = sort_rows(payload) if isinstance(payload, list) else []
-        _write_page(out / "scores.html", render_scores(title, rows))
+        _write_page(out / "scores.html", render_scores(title, rows, my_site=my_site))
         has_scores = True
     def _brief_date(path: Path) -> str:
         return path.stem.rsplit("_", 1)[-1]
@@ -317,10 +318,10 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         brief = extract_json(raw, "PAYLOAD")
         if not isinstance(brief, dict):
             brief = {}
-        _write_page(dest, render_brief(title, brief, back="../index.html"))
+        _write_page(dest, render_brief(title, brief, back="../index.html", my_site=my_site))
         if not has_brief:
             # Newest brief is also the top-level this-week page.
-            _write_page(out / "this-week.html", render_brief(title, brief, back="index.html"))
+            _write_page(out / "this-week.html", render_brief(title, brief, back="index.html", my_site=my_site))
             has_brief = True
     older = ""
     if len(briefs) > 1:
@@ -329,7 +330,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
             for b in briefs[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
-    page = render_index(title, updated, rows, has_scores, has_brief, older)
+    page = render_index(title, updated, rows, has_scores, has_brief, older, my_site=my_site)
     _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
     print(f"Site built in {out}: {int(has_scores) + int(has_brief)} report(s), {len(briefs)} brief(s).")

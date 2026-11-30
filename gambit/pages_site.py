@@ -120,13 +120,24 @@ def extract_json(text: str, const_name: str) -> Any | None:
     return obj
 
 
-def is_you(company_name: str | None) -> bool:
-    return (company_name or "").strip().lower() == "you"
+def _host(domain: str | None) -> str:
+    return (domain or "").strip().lower().removeprefix("www.")
 
 
-def display_name(domain: str, company_name: str | None = "") -> str:
+def is_you(domain: str | None, my_site: str | None = "") -> bool:
+    """True when this row is the user's own site, matched by domain."""
+    host = _host(domain)
+    mine = _host(my_site)
+    return bool(host and mine and host == mine)
+
+
+def display_name(domain: str, company_name: str | None = "",
+                 my_site: str | None = "") -> str:
     name = (company_name or "").strip()
-    if name and not is_you(name):
+    # "You" in the watchlist is a role marker for the owned site, not a name.
+    if is_you(domain, my_site) and (not name or name.lower() == "you"):
+        name = ""
+    if name:
         return name
     label = (domain or "").split(".")[0].replace("-", " ").strip()
     return label.title() if label else (domain or "Site")
@@ -155,10 +166,11 @@ def _shell(title: str, body: str) -> str:
 
 
 def render_index(title: str, updated: str, rows: list[dict],
-                 has_scores: bool, has_brief: bool, older: str = "") -> str:
+                 has_scores: bool, has_brief: bool, older: str = "",
+                 my_site: str = "") -> str:
     cards = []
     if rows:
-        items = "\n".join(_site_card(r, compact=True) for r in rows)
+        items = "\n".join(_site_card(r, compact=True, my_site=my_site) for r in rows)
         cards.append(f'<div class="board">{items}</div>')
     if has_scores:
         cards.append(
@@ -184,11 +196,11 @@ def render_index(title: str, updated: str, rows: list[dict],
     return _shell(title, body)
 
 
-def render_scores(title: str, rows: list[dict]) -> str:
+def render_scores(title: str, rows: list[dict], my_site: str = "") -> str:
     scored = [r for r in rows if not is_failed(r)]
     n = len(scored)
     avg = round(sum(int(r.get("ai_readiness_score") or 0) for r in scored) / n) if n else 0
-    board = "\n".join(_site_card(r, compact=False) for r in rows) or (
+    board = "\n".join(_site_card(r, compact=False, my_site=my_site) for r in rows) or (
         '<div class="card"><p>No scores yet. The first run may still be going.</p></div>'
     )
     body = (
@@ -205,7 +217,8 @@ def render_scores(title: str, rows: list[dict]) -> str:
     return _shell(title, body)
 
 
-def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
+def render_brief(title: str, payload: dict, back: str = "index.html",
+                 my_site: str = "") -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
     tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
@@ -221,16 +234,16 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
     else:
         when = ""
     blocks = []
-    items = "\n".join(_event_card(ev) for ev in events)
+    items = "\n".join(_event_card(ev, my_site=my_site) for ev in events)
     if items:
         blocks.append(items)
-    change_html = _page_changes(payload.get("page_changes") or [])
+    change_html = _page_changes(payload.get("page_changes") or [], my_site=my_site)
     if change_html:
         blocks.append(change_html)
-    mover_html = _movers(payload.get("movers") or [])
+    mover_html = _movers(payload.get("movers") or [], my_site=my_site)
     if mover_html:
         blocks.append(mover_html)
-    cover_html = _coverage(payload.get("unreachable_domains") or [], payload.get("gaps") or [])
+    cover_html = _coverage(payload.get("unreachable_domains") or [], payload.get("gaps") or [], my_site=my_site)
     if cover_html:
         blocks.append(cover_html)
     if not blocks:
@@ -259,14 +272,14 @@ def is_failed(row: dict) -> bool:
     return bool((row.get("error") or "").strip())
 
 
-def _site_card(row: dict, compact: bool) -> str:
+def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     domain = row.get("domain") or ""
-    name = display_name(domain, row.get("company_name"))
+    name = display_name(domain, row.get("company_name"), my_site)
     href = f"https://{domain}" if domain else ""
     name_html = _esc(name)
     if href:
         name_html = f'<a href="{_esc(href)}" rel="noopener">{name_html}</a>'
-    if is_you(row.get("company_name")):
+    if is_you(domain, my_site):
         name_html += ' <span class="chip you">You</span>'
     if is_failed(row):
         why = row.get("error") or "This site did not respond, so there is no score this week."
@@ -303,9 +316,9 @@ def _site_card(row: dict, compact: bool) -> str:
     )
 
 
-def _event_card(ev: dict) -> str:
+def _event_card(ev: dict, my_site: str = "") -> str:
     domain = ev.get("domain") or ""
-    name = display_name(domain, ev.get("company_name"))
+    name = display_name(domain, ev.get("company_name"), my_site)
     score = ev.get("score")
     priority = ev.get("priority") or ""
     label = ev.get("label") or ev.get("type") or "Update"
@@ -319,7 +332,7 @@ def _event_card(ev: dict) -> str:
                           f'<span class="chip">{_esc(priority)}</span></div>')
         except (TypeError, ValueError):
             score_html = ""
-    you = ' <span class="chip you">You</span>' if is_you(ev.get("company_name")) else ""
+    you = ' <span class="chip you">You</span>' if is_you(domain, my_site) else ""
     name_html = _esc(name)
     if domain:
         name_html = f'<a href="https://{_esc(domain)}" rel="noopener">{name_html}</a>'
@@ -335,13 +348,13 @@ def _event_card(ev: dict) -> str:
 
 
 
-def _movers(rows: list[dict]) -> str:
+def _movers(rows: list[dict], my_site: str = "") -> str:
     if not rows:
         return ""
     cards = []
     for m in rows:
         domain = m.get("domain") or ""
-        name = display_name(domain, m.get("company_name"))
+        name = display_name(domain, m.get("company_name"), my_site)
         start = m.get("from")
         end = m.get("to")
         delta = m.get("delta")
@@ -359,7 +372,7 @@ def _movers(rows: list[dict]) -> str:
     return "<h2>Score movement</h2>\n" + "\n".join(cards)
 
 
-def _page_changes(rows: list[dict]) -> str:
+def _page_changes(rows: list[dict], my_site: str = "") -> str:
     changed = []
     for rec in rows:
         if not rec.get("has_changes"):
@@ -368,7 +381,7 @@ def _page_changes(rows: list[dict]) -> str:
         if not pages:
             continue
         domain = rec.get("domain") or ""
-        name = display_name(domain, rec.get("company_name"))
+        name = display_name(domain, rec.get("company_name"), my_site)
         bits = []
         for page in pages:
             url = page.get("url") or ""
@@ -402,12 +415,12 @@ def _page_changes(rows: list[dict]) -> str:
     return '<h2>Cited page changes</h2>\n' + "\n".join(changed)
 
 
-def _coverage(missed: list, gaps: list) -> str:
+def _coverage(missed: list, gaps: list, my_site: str = "") -> str:
     items = []
     for domain in missed:
         if isinstance(domain, dict):
             host = domain.get("domain") or ""
-            label = display_name(host, domain.get("company_name"))
+            label = display_name(host, domain.get("company_name"), my_site)
             why = domain.get("error") or "did not respond."
             items.append(f'<li>{_esc(label)} ({_esc(host)}): {_esc(why)}</li>')
         else:

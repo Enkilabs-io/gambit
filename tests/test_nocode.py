@@ -221,14 +221,18 @@ def test_site():
 def test_site_pages():
     """The no-code Pages site is a light, mobile-first report, not the CLI dashboard."""
     import json
-    from pages_site import display_name
+    from pages_site import display_name, is_you
 
     check("a bare domain still has a readable name",
           display_name("barndoor.ai", "") == "Barndoor")
     check("an explicit company name wins",
           display_name("paymanai.com", "Payman") == "Payman")
     check("You is a role, so the site name is shown",
-          display_name("vektkey.com", "You") == "Vektkey")
+          display_name("vektkey.com", "You", "vektkey.com") == "Vektkey")
+    check("a competitor named You keeps its name and is not marked as the owned site",
+          display_name("you.com", "You", "vektkey.com") == "You"
+          and not is_you("you.com", "vektkey.com")
+          and is_you("vektkey.com", "vektkey.com"))
 
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
@@ -286,6 +290,10 @@ def test_site_pages():
               and "AI READINESS // AI Readiness Audit" not in scores)
         check("company names are shown, not only domains",
               "Payman" in scores and "Alinia" in scores and "You" in scores)
+        check("the You chip marks only the owned domain",
+              '>Vektkey</a> <span class="chip you">You</span>' in scores
+              and '>Payman</a> <span class="chip you">' not in scores
+              and brief.count('class="chip you"') == 1)
         check("the watchlist is not labeled mine",
               "WATCHLIST · mine" not in brief.lower() + index.lower()
               and "watchlist name mine" not in brief.lower())
