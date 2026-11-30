@@ -58,7 +58,7 @@ class BlockedHost(requests.exceptions.InvalidURL):
 
 
 class BlockedNonPublicHost(BlockedHost):
-    """Raised when a name resolved and every answer is private or reserved."""
+    """Raised when a name resolved and any answer is private or reserved."""
 
 
 def _private_allowed() -> bool:
@@ -207,33 +207,6 @@ def _host_resolution_unusable(host: str | None) -> str | None:
         except ValueError:
             return "reserved"
     return None
-
-
-def refusal_switch_hint_applies(host: str | None) -> bool:
-    """True when a refusal is for a range GAMBIT_ALLOW_PRIVATE_NETWORKS can open."""
-    host = ascii_host(host)
-    if not host:
-        return False
-    ips: list[ipaddress._BaseAddress] = []
-    try:
-        ips = [ipaddress.ip_address(host)]
-    except ValueError:
-        if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-            return True
-        try:
-            infos = socket.getaddrinfo(host, None)
-        except (socket.gaierror, UnicodeError, OSError):
-            return False
-        for info in infos:
-            try:
-                ips.append(ipaddress.ip_address(info[4][0].split("%", 1)[0]))
-            except ValueError:
-                continue
-    if not ips:
-        return False
-    if any(_always_blocked(ip) for ip in ips):
-        return False
-    return any(not _ip_is_public(ip) for ip in ips)
 
 
 def host_is_public(host: str | None) -> bool:

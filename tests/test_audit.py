@@ -426,7 +426,7 @@ def test_dns_failure_does_not_suggest_private_network_switch():
         audit.time.sleep = orig_sleep
 
 
-def test_private_dns_answer_reports_refusal_with_switch_hint():
+def test_private_dns_answer_reports_refusal():
     import socket
     orig_gai = socket.getaddrinfo
     port = 443
@@ -443,8 +443,8 @@ def test_private_dns_answer_reports_refusal_with_switch_hint():
         a = audit.audit_domain("fake-public.example.test")
         err = a.error or ""
         check("a private DNS answer is reported as refused", err.startswith("Refused:"))
-        check("a private DNS answer mentions the private-network switch",
-              "GAMBIT_ALLOW_PRIVATE_NETWORKS" in err)
+        check("a private DNS refusal does not mention the private-network switch",
+              "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in err)
     finally:
         socket.getaddrinfo = orig_gai
         audit._hiring = orig_h

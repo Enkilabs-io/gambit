@@ -1501,7 +1501,7 @@ function renderDetail() {
         <div class="row"><span>Cohort Rank</span><span class="v">#${DATA.indexOf(r)+1} of ${DATA.length}</span></div>
         <div class="row"><span>Crawler Access</span><span class="v">${crawlerAccess(r) === null ? 'UNKNOWN' : crawlerAccess(r) + '%'}</span></div>
         <div class="row" title="Dashboard-only index of discovery files and markup, separate from the 0-100 readiness score"><span>Discovery Sig.</span><span class="v">${discoverySignal(r)}/100</span></div>
-        <div class="row"><span>Status</span><span class="v" style="color:${ringColor}">${r.error ? escapeHTML(r.error) : 'SCANNED'}</span></div>
+        <div class="row"><span>Status</span><span class="v" style="color:${ringColor}">${r.error ? (String(r.error).startsWith('Refused') ? 'REFUSED' : 'UNREACHABLE') : 'SCANNED'}</span></div>
       </div>
     </div>
 

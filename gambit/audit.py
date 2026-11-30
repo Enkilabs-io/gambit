@@ -725,13 +725,11 @@ def enrich_audit(a: DomainAudit) -> None:
     a.llms_txt_starter = compute_llms_txt_starter(a)
     
 
-def _refused_message(domain: str) -> str:
-    from netguard import refusal_switch_hint_applies
-    msg = ("Refused: the host resolves to a private or reserved address. "
-           "See Troubleshooting in the README.")
-    if refusal_switch_hint_applies(domain):
-        msg += " If Troubleshooting confirms fake private DNS, set GAMBIT_ALLOW_PRIVATE_NETWORKS=1."
-    return msg
+def _refused_message() -> str:
+    return (
+        "Refused: the site or a redirect resolves to a private or reserved address. "
+        "See Troubleshooting in the README."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -752,7 +750,7 @@ def audit_domain(domain: str, company_name: str = "",
             # loop is an answer, never a reason to scan the site over HTTP.
             failure = getattr(session, "last_fetch_failure", "transport")
             if failure == "blocked":
-                a.error = _refused_message(d)
+                a.error = _refused_message()
                 return a
             if failure != "transport":
                 a.error = "HTTPS request failed (not retried over HTTP)"
@@ -761,7 +759,7 @@ def audit_domain(domain: str, company_name: str = "",
             if hp is None:
                 failure = getattr(session, "last_fetch_failure", "transport")
                 if failure == "blocked":
-                    a.error = _refused_message(d)
+                    a.error = _refused_message()
                 else:
                     a.error = "Unreachable (timeout or DNS)"
                 return a
