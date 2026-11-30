@@ -241,7 +241,10 @@ def render_index(title: str, updated: str, rows: list[dict],
 def render_scores(title: str, rows: list[dict], my_site: str = "") -> str:
     scored = [r for r in rows if not is_failed(r)]
     n = len(scored)
-    avg = round(sum(int(r.get("ai_readiness_score") or 0) for r in scored) / n) if n else 0
+    if n:
+        avg = str(round(sum(int(r.get("ai_readiness_score") or 0) for r in scored) / n))
+    else:
+        avg = "n/a"
     board = "\n".join(_site_card(r, compact=False, my_site=my_site) for r in rows) or (
         '<div class="card"><p>No scores yet. The first run may still be going.</p></div>'
     )

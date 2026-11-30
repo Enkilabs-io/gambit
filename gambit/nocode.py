@@ -338,7 +338,8 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         if not isinstance(brief, dict):
             continue
         dest = out / "briefs" / b.name
-        _write_page(dest, render_brief(title, brief, back="../index.html", my_site=my_site))
+        archived_title = (brief.get("cohort_label") or "").strip() or title
+        _write_page(dest, render_brief(archived_title, brief, back="../index.html", my_site=my_site))
         published.append(b)
         if not has_brief:
             # Newest brief is also the top-level this-week page.

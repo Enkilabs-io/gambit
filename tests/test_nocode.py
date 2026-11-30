@@ -578,6 +578,110 @@ def test_site_index_hides_scores_when_audit_empty():
               "Scores now" not in index)
 
 
+def test_site_scores_na_when_all_audits_fail():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        data = [
+            {"domain": "dns-down.com", "company_name": "Dns", "ai_readiness_score": 0,
+             "priority": "", "findings": [], "error": "Unreachable (timeout or DNS)"},
+            {"domain": "exc-host.com", "company_name": "Exc", "ai_readiness_score": 0,
+             "priority": "", "findings": [], "error": "Connection reset"},
+        ]
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps(data) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "dns-down.com, exc-host.com", "All failed audit test")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        scores = (site / "scores.html").read_text()
+        check("cmd_site succeeds when every audit failed", rc == 0)
+        check("average is n/a when no site scored",
+              ">n/a</b><span>Average score</span>" in scores)
+        check("zero is not presented as the average score",
+              '<div class="stat"><b>0</b><span>Average score</span>' not in scores)
+        check("sites scored count is zero",
+              ">0</b><span>Sites scored</span>" in scores)
+
+
+def test_site_archived_brief_keeps_cohort_label():
+    current_title = "Current report title"
+    old_label = "Old cohort from scan week"
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps([
+                {"domain": "rival.com", "company_name": "Rival", "ai_readiness_score": 50,
+                 "priority": "Needs Work", "findings": [], "error": ""},
+            ]) + ";</script></body></html>")
+        for d, label in (("2026-11-23", old_label), ("2026-11-30", "Week 30 scan label")):
+            (out / f"watchdog_mine_{d}.html").write_text(
+                "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+                + json.dumps({
+                    "list_name": "mine",
+                    "cohort_label": label,
+                    "new_date": d,
+                    "old_date": "2026-11-23" if d == "2026-11-30" else "",
+                    "events": [{"domain": "rival.com", "company_name": "Rival", "score": 50,
+                                "priority": "Needs Work", "label": "First scan",
+                                "summary": d}],
+                    "totals": {"watchlist": 1},
+                }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", current_title)))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        scores = (site / "scores.html").read_text()
+        week = (site / "this-week.html").read_text()
+        old_archived = (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text()
+        check("archived brief keeps cohort_label from scan time", rc == 0
+              and f"<h1>{old_label}</h1>" in old_archived)
+        check("live index uses the current saved title",
+              f"<h1>{current_title}</h1>" in index)
+        check("live scores use the current saved title",
+              f"<h1>{current_title}</h1>" in scores)
+        check("this-week uses the current saved title",
+              f"<h1>{current_title}</h1>" in week)
+        check("renamed title does not replace the old archived heading",
+              f"<h1>{current_title}</h1>" not in old_archived)
+
+
+def test_site_uses_previous_brief_when_newest_payload_broken():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-23.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine",
+                "cohort_label": "Fallback week",
+                "new_date": "2026-11-23",
+                "old_date": "",
+                "events": [{"domain": "rival.com", "company_name": "Rival", "score": 40,
+                            "priority": "Needs Work", "label": "First scan",
+                            "summary": "Older week content"}],
+                "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><body><script>const PAYLOAD = null;</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Previous brief fallback")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        week = (site / "this-week.html").read_text()
+        check("cmd_site publishes the older brief when the newest payload is broken", rc == 0)
+        check("this-week.html comes from the older week",
+              "Older week content" in week and "2026-11-23" in week)
+        check("index advertises this week's brief", "This week's brief" in index)
+        check("the broken newest brief is not copied into briefs",
+              not (site / "briefs" / "watchdog_mine_2026-11-30.html").exists())
+
+
 def test_ensure_noindex_not_header():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp, "page.html")
