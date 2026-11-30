@@ -408,6 +408,49 @@ def test_http_fallback_only_after_a_transport_failure():
         audit._hiring = orig_h
 
 
+def test_dns_failure_does_not_suggest_private_network_switch():
+    import socket
+    orig_gai = socket.getaddrinfo
+    socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(socket.gaierror(8, "nxdomain"))
+    orig_h = audit._hiring
+    audit._hiring = None
+    orig_sleep = audit.time.sleep
+    audit.time.sleep = lambda s: None
+    try:
+        a = audit.audit_domain("nxdomain.example.test")
+        check("DNS failure does not mention the private-network switch",
+              "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in (a.error or ""))
+    finally:
+        socket.getaddrinfo = orig_gai
+        audit._hiring = orig_h
+        audit.time.sleep = orig_sleep
+
+
+def test_private_dns_answer_reports_refusal_with_switch_hint():
+    import socket
+    orig_gai = socket.getaddrinfo
+    port = 443
+
+    def fake_gai(host, p, *a, **k):
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", p or port))]
+
+    socket.getaddrinfo = fake_gai
+    orig_h = audit._hiring
+    audit._hiring = None
+    orig_sleep = audit.time.sleep
+    audit.time.sleep = lambda s: None
+    try:
+        a = audit.audit_domain("fake-public.example.test")
+        err = a.error or ""
+        check("a private DNS answer is reported as refused", err.startswith("Refused:"))
+        check("a private DNS answer mentions the private-network switch",
+              "GAMBIT_ALLOW_PRIVATE_NETWORKS" in err)
+    finally:
+        socket.getaddrinfo = orig_gai
+        audit._hiring = orig_h
+        audit.time.sleep = orig_sleep
+
+
 def test_xlsx_survives_control_characters_from_a_hostile_site():
     import tempfile
     from pathlib import Path as _P

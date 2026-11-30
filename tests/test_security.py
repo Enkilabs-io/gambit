@@ -595,6 +595,73 @@ def test_redirect_and_unstreamed_bodies_are_never_read_whole():
         srv.shutdown()
 
 
+def test_http11_same_host_redirect_with_unread_body():
+    """HTTP/1.1 keep-alive plus an unread redirect body must not break the follow-up hop."""
+    import http.server
+    import threading
+    sent = {"redirect_body": 0}
+    chunk = b"x" * 65536
+    limit = 200 * 1024 * 1024
+
+    class H(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_GET(self):
+            if self.path == "/sitemap.xml":
+                self.send_response(302)
+                self.send_header("Location", "/sitemap_index.xml")
+                self.send_header("Content-Length", str(limit))
+                self.end_headers()
+                try:
+                    while sent["redirect_body"] < limit:
+                        self.wfile.write(chunk)
+                        sent["redirect_body"] += len(chunk)
+                except OSError:
+                    pass
+            elif self.path == "/sitemap_index.xml":
+                self.send_response(200)
+                self.send_header("Content-Length", "4")
+                self.end_headers()
+                self.wfile.write(b"fine")
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    port = srv.server_address[1]
+    os.environ["GAMBIT_ALLOW_PRIVATE_NETWORKS"] = "1"
+    try:
+        r = netguard.guarded_session().get(
+            f"http://127.0.0.1:{port}/sitemap.xml", timeout=10)
+        check("an HTTP/1.1 same-host redirect is followed to the target",
+              r.status_code == 200 and r.content == b"fine")
+        check("the redirect body was not read whole", sent["redirect_body"] < 50 * 1024 * 1024)
+    finally:
+        os.environ.pop("GAMBIT_ALLOW_PRIVATE_NETWORKS", None)
+        srv.shutdown()
+
+
+def test_dns_resolution_failure_is_a_transport_error():
+    import socket
+    orig = socket.getaddrinfo
+    socket.getaddrinfo = lambda *a, **k: (_ for _ in ()).throw(socket.gaierror(8, "nxdomain"))
+    try:
+        try:
+            netguard.assert_host_public_for_fetch("nxdomain.example.test")
+            raised = None
+        except Exception as exc:  # noqa: BLE001
+            raised = exc
+        import requests
+        check("DNS failure raises ConnectionError", isinstance(raised, requests.exceptions.ConnectionError))
+    finally:
+        socket.getaddrinfo = orig
+
+
 def test_metadata_addresses_stay_blocked_even_with_private_networks_allowed():
     import http.server
     import ipaddress

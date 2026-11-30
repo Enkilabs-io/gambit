@@ -571,6 +571,29 @@ def test_clean_cycle_reports_no_coverage_gap():
               "Scan coverage" not in body)
 
 
+def test_baseline_changelog_mentions_first_scan():
+    with tempfile.TemporaryDirectory() as tmp:
+        md = Path(tmp) / "cl.md"
+        watchdog.write_changelog_md([], list_name="acme", cohort_label="C",
+                                    old_date="2026-07-20", new_date="2026-07-27",
+                                    path=md, baseline=True)
+        body = md.read_text(encoding="utf-8")
+        check("baseline run says baseline saved", "Baseline saved" in body)
+        check("baseline run does not claim no changes", "No changes detected" not in body)
+
+
+def test_partial_coverage_lines_are_plain_text():
+    with tempfile.TemporaryDirectory() as tmp:
+        md = Path(tmp) / "cl.md"
+        line = "acme.test (llms_txt)"
+        watchdog.write_changelog_md([], list_name="acme", cohort_label="C",
+                                    old_date="2026-07-20", new_date="2026-07-27",
+                                    path=md, partial=[line])
+        body = md.read_text(encoding="utf-8")
+        check("partial gap line is listed", "llms" in body and "acme.test" in body)
+        check("partial gap is not wrapped in backticks", f"`{line}`" not in body)
+
+
 # ── per-watchlist config ────────────────────────────────────────────────────────
 
 

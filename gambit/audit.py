@@ -238,9 +238,10 @@ def fetch(url: str, session: requests.Session, retries: int = 2,
         except requests.RequestException as exc:
             # Anything else (bad URL, too many redirects, a refused https to
             # http redirect) is not going to heal on retry - bail immediately.
-            # A host refused for resolving to a non-public address is noted
-            # separately so the scan can say why, instead of a bare failure.
-            _note_failure(session, "blocked" if "non-public" in str(exc) else "other")
+            # A resolved private or reserved address is noted separately so the
+            # scan can say why, instead of a bare failure.
+            from netguard import BlockedNonPublicHost
+            _note_failure(session, "blocked" if isinstance(exc, BlockedNonPublicHost) else "other")
             return None
     _note_failure(session, "transport")  # timeouts and resets on every attempt
     return None
@@ -743,8 +744,10 @@ def audit_domain(domain: str, company_name: str = "",
             failure = getattr(session, "last_fetch_failure", "transport")
             if failure == "blocked":
                 a.error = ("Refused: the host resolves to a private or reserved address. "
-                           "Behind a VPN or proxy that answers DNS with fake IPs? "
-                           "See GAMBIT_ALLOW_PRIVATE_NETWORKS in the README")
+                           "Compare with python3 -c \"import socket; print(socket.gethostbyname('example.com'))\": "
+                           "if that also starts with 10., 172.16-31., 192.168., or 198.18/19., your network may "
+                           "use fake IPs (some VPNs and proxies do). Only then set GAMBIT_ALLOW_PRIVATE_NETWORKS=1; "
+                           "see the README.")
                 return a
             if failure != "transport":
                 a.error = "HTTPS request failed (not retried over HTTP)"

@@ -54,7 +54,7 @@ The demo uses fictional data. To see real results for sites you choose, without 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-(umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)   # then put your competitors' domains in it
+(umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)   # then put your competitors' domains in it
 make audit
 ```
 
@@ -65,7 +65,7 @@ Then open `data/output/audit/ai_readiness_audit.html` in a browser (an Excel cop
 1. Make a watchlist: a CSV with a `domain` column and an optional `company_name` column. See `examples/watchlist.csv`. A file saved by Excel as "CSV UTF-8" works as is.
 
    ```bash
-   (umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)   # private; then edit it
+   (umask 077 && mkdir -p data; test -f data/watchlist.csv || cp examples/watchlist.csv data/watchlist.csv)   # private; then edit it
    ```
 
    Replace the example domains with the sites you actually want to watch. Each entry is scanned as written: `www.example.com` and `example.com` count as different hosts.
@@ -235,8 +235,9 @@ Gambit only reads public pages and declares itself in the user agent. Per domain
 
 ## Troubleshooting
 
-- **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.` or `198.18.` confirms it. Set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell) only in that case. See "Privacy and network notes" above.
-- **Every site is "Unreachable (timeout or DNS)" under Docker Compose, but `make run` works.** The container cannot resolve names on the Compose network. Check your Docker DNS settings, or use the Python path.
+- **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.`, `198.18.` or `198.19.` confirms it. Set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell) only in that case. See "Privacy and network notes" above.
+- **Sites show "Refused: the host resolves to a private or reserved address" even for public names.** Same as the bullet above: DNS returned a fake private IP, not a true DNS outage. A name that does not resolve at all is retried and usually ends as "Unreachable (timeout or DNS)" or "HTTPS request failed".
+- **Every site is "Unreachable (timeout or DNS)" though `example.com` resolves on the host.** DNS works but the container has no route to the internet (connect timeout). Under Docker Compose this often means broken DNS inside the container: fix Docker DNS, or use the Python path on the host.
 - **`pip install` says "externally managed environment".** Create and activate the virtual environment first (`python3 -m venv .venv && . .venv/bin/activate`). On Debian or Ubuntu install `python3-venv` first.
 
 ## Development
