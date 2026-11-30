@@ -200,6 +200,33 @@ def _note_failure(session, kind: str) -> None:
         pass
 
 
+def _blocked_non_public_in_chain(exc: BaseException | None) -> bool:
+    """True when a BlockedNonPublicHost is nested in urllib3 or requests wrappers."""
+    from netguard import BlockedNonPublicHost
+
+    if exc is None:
+        return False
+    seen: set[int] = set()
+    stack: list[BaseException] = [exc]
+    while stack:
+        cur = stack.pop()
+        if id(cur) in seen:
+            continue
+        seen.add(id(cur))
+        if isinstance(cur, BlockedNonPublicHost):
+            return True
+        for link in (cur.__cause__, cur.__context__):
+            if isinstance(link, BaseException):
+                stack.append(link)
+        reason = getattr(cur, "reason", None)
+        if isinstance(reason, BaseException):
+            stack.append(reason)
+        for arg in cur.args:
+            if isinstance(arg, BaseException):
+                stack.append(arg)
+    return False
+
+
 def fetch(url: str, session: requests.Session, retries: int = 2,
           max_bytes: int = MAX_BODY_BYTES) -> requests.Response | None:
     """Fetch url with per-host politeness delay and up to `retries` retries
@@ -231,7 +258,10 @@ def fetch(url: str, session: requests.Session, retries: int = 2,
             r._content_consumed = True  # type: ignore[attr-defined]
             r.body_truncated = total >= max_bytes  # type: ignore[attr-defined]
             return r
-        except (requests.Timeout, requests.ConnectionError):
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            if _blocked_non_public_in_chain(exc):
+                _note_failure(session, "blocked")
+                return None
             # Timeouts and resets are transient more often than not - retry.
             if attempt < retries:
                 time.sleep(delays[min(attempt, len(delays) - 1)])
@@ -240,8 +270,7 @@ def fetch(url: str, session: requests.Session, retries: int = 2,
             # http redirect) is not going to heal on retry - bail immediately.
             # A resolved private or reserved address is noted separately so the
             # scan can say why, instead of a bare failure.
-            from netguard import BlockedNonPublicHost
-            _note_failure(session, "blocked" if isinstance(exc, BlockedNonPublicHost) else "other")
+            _note_failure(session, "blocked" if _blocked_non_public_in_chain(exc) else "other")
             return None
     _note_failure(session, "transport")  # timeouts and resets on every attempt
     return None

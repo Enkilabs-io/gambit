@@ -372,6 +372,35 @@ def test_fetch_does_not_retry_hard_failures():
     check("a hard failure costs exactly one attempt", s.calls == 1)
 
 
+def test_fetch_dns_rebinding_notes_blocked_without_retry():
+    import socket
+    import netguard
+    orig_assert = netguard.assert_host_public_for_fetch
+    orig_gai = socket.getaddrinfo
+    orig_sleep = audit.time.sleep
+    netguard.assert_host_public_for_fetch = lambda h: None
+    socket.getaddrinfo = lambda host, port, *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", port or 80)),
+    ]
+    audit.time.sleep = lambda s: None
+    calls = [0]
+    s = netguard.guarded_session()
+    orig_get = s.get
+    def counting_get(url, **kw):
+        calls[0] += 1
+        return orig_get(url, **kw)
+    s.get = counting_get
+    try:
+        r = audit.fetch("http://rebind-dns.example/x", s, retries=2)
+        check("changing DNS to a private address returns None", r is None)
+        check("the refusal is noted as blocked", getattr(s, "last_fetch_failure", "") == "blocked")
+        check("the refusal is not retried", calls[0] == 1)
+    finally:
+        netguard.assert_host_public_for_fetch = orig_assert
+        socket.getaddrinfo = orig_gai
+        audit.time.sleep = orig_sleep
+
+
 def test_http_fallback_only_after_a_transport_failure():
     import requests as _rq
     import netguard
