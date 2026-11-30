@@ -2,6 +2,7 @@
 """No-code workflow helpers: form checks, saved list, env lines, site page. No network."""
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -833,10 +834,12 @@ def test_site_this_week_brief_labels_same_week():
         index = (site / "index.html").read_text()
         week = (site / "this-week.html").read_text()
         check("cmd_site succeeds for a brief in the same week as today", rc == 0)
+        week_title = "This week's brief"
+        week_title_html = html.escape(week_title, quote=True)
         check("index uses This week's brief when dates share an ISO week",
-              "This week's brief" in index)
+              week_title_html in index)
         check("this-week eyebrow is This week's brief in the same ISO week",
-              '<p class="eyebrow">This week\'s brief</p>' in week
+              f'<p class="eyebrow">{week_title_html}</p>' in week
               and "Latest brief" not in week)
 
 

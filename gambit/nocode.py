@@ -389,7 +389,6 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         title,
         updated,
         rows,
-        has_scores,
         has_brief,
         older,
         my_site=my_site,

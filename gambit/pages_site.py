@@ -269,7 +269,7 @@ def brief_card_copy(new_date: str, today: str | None = None) -> tuple[str, str]:
 
 
 def render_index(title: str, updated: str, rows: list[dict],
-                 has_scores: bool, has_brief: bool, older: str = "",
+                 has_brief: bool, older: str = "",
                  my_site: str = "", stale_run_notice: bool = False,
                  brief_card: tuple[str, str] | None = None) -> str:
     cards = []
@@ -282,8 +282,8 @@ def render_index(title: str, updated: str, rows: list[dict],
     if has_brief:
         brief_ttl, brief_desc = brief_card or (_WEEK_BRIEF_TITLE, _WEEK_BRIEF_DESC)
         cards.append(
-            f'<a class="card" href="this-week.html"><b class="ttl">{brief_ttl}</b>'
-            f'<span class="desc">{brief_desc}</span></a>'
+            f'<a class="card" href="this-week.html"><b class="ttl">{_esc(brief_ttl)}</b>'
+            f'<span class="desc">{_esc(brief_desc)}</span></a>'
         )
     if not cards:
         cards.append("<p>No report yet. The first run may still be going.</p>")
@@ -378,7 +378,7 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"
-        f'<p class="eyebrow">{brief_eyebrow}</p>'
+        f'<p class="eyebrow">{_esc(brief_eyebrow)}</p>'
         f"<h1>{_esc(title)}</h1>"
         f'<p class="sub">{_esc(when)}What changed, and how each site scored.</p>'
         f'<div class="summary">'
