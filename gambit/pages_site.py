@@ -211,7 +211,7 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
     tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
     new_date = payload.get("new_date") or ""
     old_date = payload.get("old_date") or ""
-    if old_date and new_date and old_date != new_date:
+    if old_date and old_date != "baseline" and new_date and old_date != new_date:
         when = f"{old_date} to {new_date}. "
     elif new_date:
         when = f"{new_date} baseline. "
@@ -229,6 +229,7 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
         blocks.append(cover_html)
     if not blocks:
         blocks.append('<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>')
+    board = "\n".join(blocks)
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f'<p class="eyebrow">This week\'s brief</p>'
@@ -238,7 +239,7 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
         f'<div class="stat"><b>{int(tracked)}</b><span>Sites tracked</span></div>'
         f'<div class="stat"><b>{len(events)}</b><span>Events this cycle</span></div>'
         f"</div>"
-        f'<div class="board">{"\n".join(blocks)}</div>'
+        f'<div class="board">{board}</div>'
     )
     return _shell(title, body)
 
@@ -305,10 +306,13 @@ def _event_card(ev: dict) -> str:
         except (TypeError, ValueError):
             score_html = ""
     you = ' <span class="chip you">You</span>' if is_you(ev.get("company_name")) else ""
+    name_html = _esc(name)
+    if domain:
+        name_html = f'<a href="https://{_esc(domain)}" rel="noopener">{name_html}</a>'
     return (
         f'<article class="card event {klass}">'
         f'<div class="row"><div class="main">'
-        f'<p class="name">{_esc(name)}{you}</p>'
+        f'<p class="name">{name_html}{you}</p>'
         f'<p class="domain">{_esc(domain)}</p>'
         f'<p class="find">{_esc(label)}. {_esc(summary)}</p>'
         f'</div>{score_html}</div></article>'
@@ -326,18 +330,32 @@ def _page_changes(rows: list[dict]) -> str:
             continue
         domain = rec.get("domain") or ""
         name = display_name(domain, rec.get("company_name"))
-        links = []
+        bits = []
         for page in pages:
             url = page.get("url") or ""
             label = page.get("page_type") or "page"
             if url:
-                links.append(f'<li><a href="{_esc(url)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</li>')
+                bits.append(f'<p class="find"><a href="{_esc(url)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</p>')
             else:
-                links.append(f'<li>{_esc(label)}</li>')
+                bits.append(f'<p class="find">{_esc(label)}</p>')
+            details = []
+            for ch in page.get("changes") or []:
+                field = ch.get("field") or "change"
+                if "old" in ch or "new" in ch:
+                    details.append(
+                        f'<li>{_esc(field)}: {_esc(ch.get("old", ""))} to {_esc(ch.get("new", ""))}</li>'
+                    )
+                    continue
+                for item in ch.get("added") or []:
+                    details.append(f'<li>{_esc(field)}: added {_esc(item)}</li>')
+                for item in ch.get("removed") or []:
+                    details.append(f'<li>{_esc(field)}: removed {_esc(item)}</li>')
+            if details:
+                bits.append(f'<ul>{"".join(details)}</ul>')
         changed.append(
             f'<article class="card"><p class="name">{_esc(name)}</p>'
             f'<p class="domain">{_esc(domain)}</p>'
-            f'<p class="find">Cited page changes</p><ul>{"".join(links)}</ul></article>'
+            + "".join(bits) + "</article>"
         )
     if not changed:
         return ""
@@ -347,8 +365,13 @@ def _page_changes(rows: list[dict]) -> str:
 def _coverage(missed: list, gaps: list) -> str:
     items = []
     for domain in missed:
-        host = domain if isinstance(domain, str) else (domain.get("domain") if isinstance(domain, dict) else str(domain))
-        items.append(f'<li>{_esc(host)} did not respond.</li>')
+        if isinstance(domain, dict):
+            host = domain.get("domain") or ""
+            label = display_name(host, domain.get("company_name"))
+            why = domain.get("error") or "did not respond."
+            items.append(f'<li>{_esc(label)} ({_esc(host)}): {_esc(why)}</li>')
+        else:
+            items.append(f'<li>{_esc(domain)} did not respond.</li>')
     for gap in gaps:
         if isinstance(gap, dict):
             items.append(f'<li>{_esc(gap.get("domain") or gap.get("message") or gap)}</li>')
@@ -362,7 +385,7 @@ def _coverage(missed: list, gaps: list) -> str:
 def sort_rows(rows: list[dict]) -> list[dict]:
     return sorted(
         rows,
-        key=lambda r: (-int(r.get("ai_readiness_score") or 0), (r.get("domain") or "")),
+        key=lambda r: (is_failed(r), -int(r.get("ai_readiness_score") or 0), (r.get("domain") or "")),
     )
 
 

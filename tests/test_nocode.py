@@ -202,7 +202,11 @@ def test_site():
               and "2026-11-23" not in (site / "this-week.html").read_text())
         check("older briefs are listed", "briefs/watchdog_mine_2026-11-23.html" in index)
         check("archived briefs link back to the overview",
-              'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text())
+              'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text()
+              and 'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-30.html").read_text())
+        check("the top-level brief still links to the overview beside it",
+              'href="index.html"' in (site / "this-week.html").read_text())
+
         check("title is escaped", "Acme &amp; Co" in index)
         check("history is not published", not any(p.suffix == ".json" for p in site.rglob("*")))
         check("files are readable by Pages", all(p.stat().st_mode & 0o004 for p in site.rglob("*") if p.is_file()))
@@ -340,7 +344,8 @@ def test_site_pages():
         check("the average ignores a failed audit", ">80<" in scores or "80" in scores)
         check("the brief reports coverage and cited page changes",
               "Scan coverage" in week and "down.com" in week
-              and "Cited page changes" in week and "https://up.com/" in week)
+              and "Cited page changes" in week and "https://up.com/" in week
+              and "title: Old to New" in week)
         check("the brief is not labeled a baseline when a prior week exists",
               "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
         check("scraped typographic dashes do not abort the build", rc == 0)

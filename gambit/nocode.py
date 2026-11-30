@@ -313,8 +313,7 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         brief = extract_json(raw, "PAYLOAD")
         if not isinstance(brief, dict):
             brief = {}
-        back = "index.html" if i == 0 else "../index.html"
-        _write_page(dest, render_brief(title, brief, back=back))
+        _write_page(dest, render_brief(title, brief, back="../index.html"))
         if not has_brief:
             # Newest brief is also the top-level this-week page.
             _write_page(out / "this-week.html", render_brief(title, brief, back="index.html"))
