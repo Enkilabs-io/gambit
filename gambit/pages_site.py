@@ -204,10 +204,17 @@ def tier_class(priority: str) -> str:
     return _TIER.get(priority or "", "tier-work")
 
 
+_PAGES_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+    "base-uri 'none'; form-action 'none'"
+)
+
+
 def _shell(title: str, body: str) -> str:
     title_t = _esc(title)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{_PAGES_CSP}">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {_ROBOTS}
 <meta name="theme-color" content="#F4EDDE">
@@ -224,7 +231,8 @@ def _shell(title: str, body: str) -> str:
 
 def render_index(title: str, updated: str, rows: list[dict],
                  has_scores: bool, has_brief: bool, older: str = "",
-                 my_site: str = "", scan_failure_notice: bool = False) -> str:
+                 my_site: str = "", scan_failure_notice: bool = False,
+                 stale_run_notice: bool = False) -> str:
     cards = []
     if rows:
         items = "\n".join(_site_card(r, compact=True, my_site=my_site) for r in rows)
@@ -233,7 +241,7 @@ def render_index(title: str, updated: str, rows: list[dict],
             '<p class="more"><a href="scores.html">See every finding and fix</a></p>'
         )
     if has_brief:
-        if scan_failure_notice:
+        if stale_run_notice or scan_failure_notice:
             brief_ttl = "Latest brief"
             brief_desc = "The most recent weekly brief Gambit could build."
         else:
@@ -338,7 +346,11 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     if scan_failure_notice:
         notice_parts.append(f'<p class="notice">{_esc(_SCAN_FAILURE_NOTICE)}</p>')
     notice = "".join(notice_parts)
-    eyebrow = "Latest brief" if scan_failure_notice else "This week's brief"
+    eyebrow = (
+        "Latest brief"
+        if stale_run_notice or scan_failure_notice
+        else "This week's brief"
+    )
     body = (
         f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f"{notice}"

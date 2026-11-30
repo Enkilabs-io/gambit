@@ -215,7 +215,17 @@ def test_site():
         check("scores page has noindex", 'name="robots" content="noindex"' in scores)
         check("existing robots meta is not doubled",
               scores.count('name="robots"') == 1)
-
+        csp = (
+            "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+            "base-uri 'none'; form-action 'none'"
+        )
+        html_paths = [site / "index.html", site / "scores.html", site / "this-week.html"]
+        html_paths.extend(site.glob("briefs/*.html"))
+        for path in html_paths:
+            text = path.read_text()
+            check(f"{path.name} has a restrictive CSP", csp in text)
+            check(f"{path.name} has no script tags",
+                  re.search(r"<script\b", text, re.I) is None)
 
 
 def test_site_pages():
@@ -913,7 +923,10 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
               "Older week content" in week and "2026-11-23" in week)
         check("this-week shows a stale-run notice when the newest brief is broken",
               "The latest run did not produce a usable brief" in week)
-        check("index advertises this week's brief", "This week's brief" in index)
+        check("index uses Latest brief when the newest brief is broken",
+              "Latest brief" in index and "This week's brief" not in index)
+        check("this-week eyebrow is Latest brief when the newest brief is broken",
+              "Latest brief" in week and week.index("Latest brief") < week.index("<h1>"))
         check("the broken newest brief is not copied into briefs",
               not (site / "briefs" / "watchdog_mine_2026-11-30.html").exists())
 

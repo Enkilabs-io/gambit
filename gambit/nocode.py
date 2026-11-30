@@ -391,6 +391,7 @@ def cmd_site(state: Path, out: Path, updated: str, scan_ok: bool = True) -> int:
         older,
         my_site=my_site,
         scan_failure_notice=not scan_ok,
+        stale_run_notice=stale_run,
     )
     _write_page(out / "index.html", page)
     (out / ".nojekyll").write_text("", encoding="utf-8")
