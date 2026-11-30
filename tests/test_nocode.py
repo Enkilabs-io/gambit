@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -142,21 +143,90 @@ def test_site():
         state, site = Path(tmp, "state"), Path(tmp, "_site")
         out = state / "data" / "output"
         (out / "audit").mkdir(parents=True)
-        (out / "audit" / "ai_readiness_audit.html").write_text("<html>scores</html>")
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>scores</title></head><body>scores</body></html>")
         for d in ("2026-11-23", "2026-11-30"):
-            (out / f"watchdog_mine_{d}.html").write_text(f"<html>{d}</html>")
+            (out / f"watchdog_mine_{d}.html").write_text(
+                f"<html><head><title>{d}</title></head><body>{d}</body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Acme & Co")))
         rc = nocode.cmd_site(state, site, "November 30, 2026")
         index = (site / "index.html").read_text()
         check("site builds", rc == 0)
-        check("scores page copied", (site / "scores.html").read_text() == "<html>scores</html>")
-        check("this week is the newest brief", (site / "this-week.html").read_text() == "<html>2026-11-30</html>")
+        check("scores page copied", "scores</body>" in (site / "scores.html").read_text())
+        check("this week is the newest brief", "2026-11-30</body>" in (site / "this-week.html").read_text())
         check("older briefs are listed", "briefs/watchdog_mine_2026-11-23.html" in index)
         check("title is escaped", "Acme &amp; Co" in index)
         check("history is not published", not any(p.suffix == ".json" for p in site.rglob("*")))
         check("files are readable by Pages", all(p.stat().st_mode & 0o004 for p in site.rglob("*") if p.is_file()))
         check("no em or en dashes on the page", "\u2014" not in index and "\u2013" not in index)
+        scores = (site / "scores.html").read_text()
+        check("scores page has noindex", 'name="robots" content="noindex"' in scores)
+        check("existing robots meta is not doubled",
+              scores.count('name="robots"') == 1)
+
+
+def test_ensure_noindex_not_header():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp, "page.html")
+        path.write_text(
+            "<!doctype html><html><header><h1>Nav</h1></header>"
+            "<head><title>x</title></head><body>y</body></html>")
+        nocode._ensure_noindex(path)
+        text = path.read_text()
+        check("noindex lands after head, not inside header",
+              re.search(r"<head>\s*<meta name=\"robots\"", text) is not None)
+        check("header element is unchanged", "<header><h1>Nav</h1></header>" in text)
+
+
+def test_title_updates():
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp, "state")
+        _run_settings(state, {"GAMBIT_INPUT_COMPETITORS": "rival.com",
+                              "GAMBIT_INPUT_TITLE": "First title"})
+        rc, env, out = _run_settings(state, {"GAMBIT_INPUT_COMPETITORS": "rival.com"})
+        saved = json.loads((state / "settings.json").read_text())
+        check("second submit with blank title keeps the saved title",
+              rc == 0 and saved["title"] == "First title" and "ready=true" in out)
+        rc, env, out = _run_settings(state, {"GAMBIT_INPUT_TITLE": "Renamed rivals"})
+        saved = json.loads((state / "settings.json").read_text())
+        check("title-only submit updates the title and keeps the sites",
+              rc == 0 and saved["title"] == "Renamed rivals" and saved["competitors"] == ["rival.com"]
+              and "GAMBIT_COHORT_LABEL=Renamed rivals" in env)
+    with tempfile.TemporaryDirectory() as tmp:
+        state = Path(tmp, "state")
+        rc, env, out = _run_settings(state, {"GAMBIT_INPUT_TITLE": "Only a name"})
+        check("title-only with nothing saved is nothing to scan yet, not an error",
+              rc == 0 and "ready=false" in out)
+
+
+def test_workflow_yaml():
+    root = Path(__file__).resolve().parent.parent
+    text = (root / ".github/workflows/gambit.yml").read_text(encoding="utf-8")
+    scan_pos = text.find("  scan:")
+    check("scan job exists", scan_pos >= 0)
+    scan_chunk = text[scan_pos:scan_pos + 1200]
+    check("scan job is guarded for the upstream repo",
+          "if: github.repository != 'Enkilabs-io/gambit'" in scan_chunk)
+    in_run = False
+    input_in_run = False
+    for line in text.splitlines():
+        if re.match(r"^      - name:", line):
+            in_run = False
+        if re.match(r"^        run:", line):
+            in_run = True
+        elif in_run and "${{ inputs." in line:
+            input_in_run = True
+    check("no run block interpolates workflow inputs", not input_in_run)
+    job = ""
+    writes: list[str] = []
+    for line in text.splitlines():
+        m = re.match(r"^  ([a-z]+):$", line)
+        if m:
+            job = m.group(1)
+        if re.search(r"contents:\s*write", line) and not line.strip().startswith("#"):
+            writes.append(job)
+    check("only save has contents: write", writes == ["save"])
 
 
 def main():

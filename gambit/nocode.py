@@ -32,6 +32,9 @@ LIST_NAME = "mine"
 _TITLE_RE = re.compile(r"[A-Za-z0-9 .,&'()/+_-]{1,%d}" % MAX_TITLE)
 _LABEL_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+_ROBOTS_META = '<meta name="robots" content="noindex">'
+_ROBOTS_RE = re.compile(r"<meta\s+name=[\"']robots[\"']", re.I)
+_HEAD_OPEN = re.compile(r"(<head(?:\s[^>]*)?>)", re.I)
 
 
 class InputError(ValueError):
@@ -80,7 +83,7 @@ def _short(text: str) -> str:
 def clean_title(raw: str) -> str:
     text = " ".join((raw or "").split())
     if not text:
-        return DEFAULT_TITLE
+        raise InputError("The report name cannot be blank when you type one in.")
     if not _TITLE_RE.fullmatch(text):
         raise InputError(f"The report name can use letters, numbers, spaces and simple punctuation, "
                          f"up to {MAX_TITLE} characters.")
@@ -99,7 +102,12 @@ def build_settings(my_site: str, competitors: str, title: str) -> dict:
     if len(rivals) + (1 if mine else 0) > MAX_SITES:
         raise InputError(f"That is too many sites. Gambit watches up to {MAX_SITES} at a time, "
                          f"including yours.")
-    return {"version": 1, "my_site": mine, "competitors": rivals, "title": clean_title(title)}
+    title_text = " ".join((title or "").split())
+    if not title_text:
+        title_text = DEFAULT_TITLE
+    else:
+        title_text = clean_title(title_text)
+    return {"version": 1, "my_site": mine, "competitors": rivals, "title": title_text}
 
 
 def load_saved(state: Path) -> dict | None:
@@ -141,16 +149,43 @@ def _summary(text: str) -> None:
     _append("GITHUB_STEP_SUMMARY", [text])
 
 
+def _saved_title(state: Path) -> str:
+    path = state / "settings.json"
+    if not path.exists():
+        return ""
+    return (json.loads(path.read_text(encoding="utf-8")).get("title") or "").strip()
+
+
+def _write_settings(state: Path, cfg: dict) -> None:
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "settings.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
+
 def cmd_settings(state: Path) -> int:
     my_site = os.environ.get("GAMBIT_INPUT_MY_SITE", "")
     competitors = os.environ.get("GAMBIT_INPUT_COMPETITORS", "")
     title = os.environ.get("GAMBIT_INPUT_TITLE", "")
-    form_filled = bool(competitors.strip() or my_site.strip())
+    sites_filled = bool(competitors.strip() or my_site.strip())
+    title_filled = bool(title.strip())
     try:
-        if form_filled:
-            cfg = build_settings(my_site, competitors, title)
-            state.mkdir(parents=True, exist_ok=True)
-            (state / "settings.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+        if sites_filled:
+            use_title = title
+            if not title_filled:
+                prev = _saved_title(state)
+                use_title = prev if prev else DEFAULT_TITLE
+            cfg = build_settings(my_site, competitors, use_title)
+            _write_settings(state, cfg)
+            source = "the form you just filled in"
+        elif title_filled:
+            cfg = load_saved(state)
+            if cfg is None:
+                _append("GITHUB_OUTPUT", ["ready=false"])
+                _summary("### Nothing to scan yet\n\nClick **Run workflow** and type your competitors once. "
+                         "After that, Gambit runs by itself every Monday.")
+                print("No saved list yet; nothing to scan. Run the workflow once and fill in the form.")
+                return 0
+            cfg = {**cfg, "title": clean_title(title)}
+            _write_settings(state, cfg)
             source = "the form you just filled in"
         else:
             cfg = load_saved(state)
@@ -208,6 +243,16 @@ ul{{padding-left:20px}} footer{{margin-top:40px;color:#6e6e73;font-size:13px}}
 """
 
 
+def _ensure_noindex(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    if _ROBOTS_RE.search(text):
+        return
+    m = _HEAD_OPEN.search(text)
+    if not m:
+        return
+    path.write_text(text[:m.end()] + "\n" + _ROBOTS_META + text[m.end():], encoding="utf-8")
+
+
 def cmd_site(state: Path, out: Path, updated: str) -> int:
     data = state / "data" / "output"
     cfg = load_saved(state) or {"title": DEFAULT_TITLE}
@@ -218,13 +263,17 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     audit_html = data / "audit" / "ai_readiness_audit.html"
     if audit_html.exists():
         shutil.copyfile(audit_html, out / "scores.html")
+        _ensure_noindex(out / "scores.html")
         cards.append('<a class="card" href="scores.html"><b>Scores now</b>'
                      '<span>How ready each site is for AI assistants, out of 100, and what to fix.</span></a>')
     briefs = sorted(data.glob(f"watchdog_{LIST_NAME}_*.html"), reverse=True)
     for b in briefs:
-        shutil.copyfile(b, out / "briefs" / b.name)
+        dest = out / "briefs" / b.name
+        shutil.copyfile(b, dest)
+        _ensure_noindex(dest)
     if briefs:
         shutil.copyfile(briefs[0], out / "this-week.html")
+        _ensure_noindex(out / "this-week.html")
         cards.append('<a class="card" href="this-week.html"><b>This week\'s brief</b>'
                      '<span>What changed since last week. The first week saves a starting point.</span></a>')
     older = ""
