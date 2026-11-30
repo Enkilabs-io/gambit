@@ -157,7 +157,7 @@ def cmd_settings(state: Path) -> int:
             source = "your saved list"
     except InputError as exc:
         print(f"::error title=Please fix the form::{exc}")
-        _summary(f"### Please fix the form\n\n{html.escape(str(exc))}\n\n"
+        _summary(f"### Please fix the form\n\n{html.escape(str(exc), quote=False)}\n\n"
                  "Go back to **Actions**, click **Run workflow** again and retype it.")
         return 1
     except (OSError, ValueError) as exc:
