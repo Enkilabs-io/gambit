@@ -2,6 +2,8 @@
 
 Track the public signals aimed at AI crawlers and assistants on your competitors' websites, and get a weekly digest in Slack or email when that changes.
 
+**Not a coder?** You can run Gambit without a terminal. See [No-code quick start](#no-code-quick-start): six steps, all in your web browser, free on your own GitHub account.
+
 Gambit scans a list of domains for public signals aimed at AI crawlers and assistants (`llms.txt`, AI bot rules in `robots.txt`, structured data, sitemaps), scores each site, saves a snapshot, and every week tells you what moved: a competitor published `llms.txt`, started blocking GPTBot, added structured data, grew its sitemap, or posted a burst of new jobs.
 
 - **Self-hosted.** Put your domains in `data/watchlist.csv`, copy `.env.example` to `.env`, then run `docker compose up -d --build` (steps below). State is plain JSON files in a folder. No database, no account, no telemetry.
@@ -141,6 +143,30 @@ make run                          # scan and deliver
 ```
 
 The `umask 077` comes first so `data/cron.log` (which holds the digest text) is readable only by you; if you already have one, run `chmod 600 data/cron.log`. The digest text is also printed to the log; under Docker that means `docker logs` (readable by anyone who can run Docker on the host). Or keep `.venv/bin/python gambit/digest.py --env-file .env schedule` running (Docker does all of this for you).
+
+## No-code quick start
+
+No terminal, no installs, no keys. Gambit runs on your own free GitHub account, and your report becomes a web page you can bookmark. Nothing is sent to EnkiLabs.
+
+1. **Sign in to GitHub.** No account? Make one free at [github.com/signup](https://github.com/signup).
+2. **Make your own copy.** On this page, click the green **Use this template** button, then **Create a new repository**. Give it any name, leave it **Public**, and click **Create repository**.
+   <!-- Screenshot: the "Use this template" button and the create form -->
+3. **Turn on your web page.** In your new copy, click **Settings**, then **Pages** on the left. Under **Source**, pick **GitHub Actions**.
+   <!-- Screenshot: Settings, Pages, Source set to GitHub Actions -->
+4. **Tell Gambit who to watch.** Click the **Actions** tab, then **Gambit (no-code)** on the left, then **Run workflow**. Type your competitors' websites, separated by commas (like `rival.com, other.io`). Add your own site if you want to see how you compare. Click the green **Run workflow** button.
+   <!-- Screenshot: the Run workflow form filled in -->
+5. **Wait about 3 minutes.** Refresh the page until the run shows a green check, then click it. Your dashboard link is at the top under **Your dashboard is live**.
+   <!-- Screenshot: the finished run with the dashboard link -->
+6. **Bookmark the link.** Gambit checks the same sites again every Monday and updates the page. The first week saves a starting point, so the "what changed" brief gets interesting from week two.
+
+Good to know:
+
+- **Your list is public** when your copy is Public, and so is your dashboard. That is what makes the free web page work. Want it private? Pick **Private** in step 2 and skip step 3. Each run then has a **gambit-report** download at the bottom of the run page instead of a link.
+- **Change who you watch** any time: run step 4 again with a new list. Leave the form empty to rescan your saved list now.
+- **Get it in Slack** (optional): add a repository secret named `SLACK_WEBHOOK_URL` (Settings, then Secrets and variables, then Actions) with a Slack incoming webhook URL.
+- **It is free.** Runs use GitHub Actions minutes on your account. Public copies use no paid minutes; private ones use a few minutes a week of the free monthly allowance.
+- **Something went red?** Click the failed run. The message at the top says what to fix, usually a website typed wrong.
+- GitHub pauses scheduled runs in a repository with no activity for 60 days. Gambit saves its history every week, which normally counts as activity; if the Monday runs ever stop, open **Actions** and click **Enable workflow**.
 
 ## What it checks
 
