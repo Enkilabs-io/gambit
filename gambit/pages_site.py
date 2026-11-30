@@ -90,8 +90,13 @@ footer a{color:inherit}
 """
 
 
+def _plain(text: Any) -> str:
+    """Visible text with typographic dashes folded to ASCII hyphen."""
+    return str(text if text is not None else "").replace("—", "-").replace("–", "-")
+
+
 def _esc(text: Any) -> str:
-    return html.escape(str(text if text is not None else ""), quote=True)
+    return html.escape(_plain(text), quote=True)
 
 
 def _has_dash(text: str) -> bool:
@@ -180,9 +185,12 @@ def render_index(title: str, updated: str, rows: list[dict],
 
 
 def render_scores(title: str, rows: list[dict]) -> str:
-    n = len(rows)
-    avg = round(sum(int(r.get("ai_readiness_score") or 0) for r in rows) / n) if n else 0
-    board = "\n".join(_site_card(r, compact=False) for r in rows)
+    scored = [r for r in rows if not is_failed(r)]
+    n = len(scored)
+    avg = round(sum(int(r.get("ai_readiness_score") or 0) for r in scored) / n) if n else 0
+    board = "\n".join(_site_card(r, compact=False) for r in rows) or (
+        '<div class="card"><p>No scores yet. The first run may still be going.</p></div>'
+    )
     body = (
         f'<a class="back" href="index.html">Back to overview</a>'
         f'<p class="eyebrow">Scores now</p>'
@@ -197,43 +205,76 @@ def render_scores(title: str, rows: list[dict]) -> str:
     return _shell(title, body)
 
 
-def render_brief(title: str, payload: dict) -> str:
+def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
     events = list(payload.get("events") or [])
     totals = payload.get("totals") or {}
     tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
-    date = payload.get("new_date") or ""
-    items = "\n".join(_event_card(ev) for ev in events) or (
-        '<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>'
-    )
+    new_date = payload.get("new_date") or ""
+    old_date = payload.get("old_date") or ""
+    if old_date and new_date and old_date != new_date:
+        when = f"{old_date} to {new_date}. "
+    elif new_date:
+        when = f"{new_date} baseline. "
+    else:
+        when = ""
+    blocks = []
+    items = "\n".join(_event_card(ev) for ev in events)
+    if items:
+        blocks.append(items)
+    change_html = _page_changes(payload.get("page_changes") or [])
+    if change_html:
+        blocks.append(change_html)
+    cover_html = _coverage(payload.get("unreachable_domains") or [], payload.get("gaps") or [])
+    if cover_html:
+        blocks.append(cover_html)
+    if not blocks:
+        blocks.append('<div class="card"><p>No events this week. The first scan saves a starting point.</p></div>')
     body = (
-        f'<a class="back" href="index.html">Back to overview</a>'
+        f'<a class="back" href="{_esc(back)}">Back to overview</a>'
         f'<p class="eyebrow">This week\'s brief</p>'
         f"<h1>{_esc(title)}</h1>"
-        f'<p class="sub">{_esc(date + " baseline. " if date else "")}'
-        "What changed, and how each site scored.</p>"
+        f'<p class="sub">{_esc(when)}What changed, and how each site scored.</p>'
         f'<div class="summary">'
         f'<div class="stat"><b>{int(tracked)}</b><span>Sites tracked</span></div>'
         f'<div class="stat"><b>{len(events)}</b><span>Events this cycle</span></div>'
         f"</div>"
-        f'<div class="board">{items}</div>'
+        f'<div class="board">{"\n".join(blocks)}</div>'
     )
     return _shell(title, body)
+
+
+def is_failed(row: dict) -> bool:
+    if (row.get("error") or "").strip():
+        return True
+    checks = row.get("failed_checks") or []
+    return bool(checks)
 
 
 def _site_card(row: dict, compact: bool) -> str:
     domain = row.get("domain") or ""
     name = display_name(domain, row.get("company_name"))
-    score = int(row.get("ai_readiness_score") or 0)
-    priority = row.get("priority") or ""
-    klass = tier_class(priority)
-    findings = row.get("findings") or []
-    finding = findings[0] if findings and not compact else ""
     href = f"https://{domain}" if domain else ""
     name_html = _esc(name)
     if href:
         name_html = f'<a href="{_esc(href)}" rel="noopener">{name_html}</a>'
     if is_you(row.get("company_name")):
         name_html += ' <span class="chip you">You</span>'
+    if is_failed(row):
+        why = row.get("error") or "This site did not respond, so there is no score this week."
+        return (
+            f'<article class="card">'
+            f'<div class="row"><div class="main">'
+            f'<p class="name">{name_html}</p>'
+            f'<p class="domain">{_esc(domain)}</p>'
+            f'<p class="find">{_esc(why)}</p></div>'
+            f'<div class="score"><b>n/a</b>'
+            f'<span class="chip">Unavailable</span></div></div></article>'
+        )
+    score = int(row.get("ai_readiness_score") or 0)
+    priority = row.get("priority") or ""
+    klass = tier_class(priority)
+    findings = row.get("findings") or []
+    finding = findings[0] if findings and not compact else ""
     extra = f'<p class="find">{_esc(finding)}</p>' if finding else ""
     return (
         f'<article class="card {klass}">'
@@ -263,15 +304,59 @@ def _event_card(ev: dict) -> str:
                           f'<span class="chip">{_esc(priority)}</span></div>')
         except (TypeError, ValueError):
             score_html = ""
+    you = ' <span class="chip you">You</span>' if is_you(ev.get("company_name")) else ""
     return (
         f'<article class="card event {klass}">'
         f'<div class="row"><div class="main">'
-        f'<p class="name">{_esc(name)}'
-        f'{" <span class=\"chip you\">You</span>" if is_you(ev.get("company_name")) else ""}</p>'
+        f'<p class="name">{_esc(name)}{you}</p>'
         f'<p class="domain">{_esc(domain)}</p>'
         f'<p class="find">{_esc(label)}. {_esc(summary)}</p>'
         f'</div>{score_html}</div></article>'
     )
+
+
+
+def _page_changes(rows: list[dict]) -> str:
+    changed = []
+    for rec in rows:
+        if not rec.get("has_changes"):
+            continue
+        pages = [p for p in (rec.get("pages") or []) if p.get("status") == "changed" and p.get("changes")]
+        if not pages:
+            continue
+        domain = rec.get("domain") or ""
+        name = display_name(domain, rec.get("company_name"))
+        links = []
+        for page in pages:
+            url = page.get("url") or ""
+            label = page.get("page_type") or "page"
+            if url:
+                links.append(f'<li><a href="{_esc(url)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</li>')
+            else:
+                links.append(f'<li>{_esc(label)}</li>')
+        changed.append(
+            f'<article class="card"><p class="name">{_esc(name)}</p>'
+            f'<p class="domain">{_esc(domain)}</p>'
+            f'<p class="find">Cited page changes</p><ul>{"".join(links)}</ul></article>'
+        )
+    if not changed:
+        return ""
+    return '<h2>Cited page changes</h2>\n' + "\n".join(changed)
+
+
+def _coverage(missed: list, gaps: list) -> str:
+    items = []
+    for domain in missed:
+        host = domain if isinstance(domain, str) else (domain.get("domain") if isinstance(domain, dict) else str(domain))
+        items.append(f'<li>{_esc(host)} did not respond.</li>')
+    for gap in gaps:
+        if isinstance(gap, dict):
+            items.append(f'<li>{_esc(gap.get("domain") or gap.get("message") or gap)}</li>')
+        else:
+            items.append(f'<li>{_esc(gap)}</li>')
+    if not items:
+        return ""
+    return '<h2>Scan coverage</h2>\n<div class="card"><p>These sites could not be fully checked.</p><ul>' + "".join(items) + "</ul></div>"
 
 
 def sort_rows(rows: list[dict]) -> list[dict]:
@@ -286,4 +371,4 @@ def assert_clean(text: str) -> None:
     if _has_dash(text):
         raise ValueError("published page contains an em or en dash")
     if "GAMBIT_ALLOW_PRIVATE_NETWORKS" in text:
-        raise ValueError("published page mentions GAMBIT_ALLOW_PRIVATE_NETWORKS")
+        raise ValueError("published page mentions a private-network setting")

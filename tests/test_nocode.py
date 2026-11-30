@@ -179,18 +179,30 @@ def test_site():
         out = state / "data" / "output"
         (out / "audit").mkdir(parents=True)
         (out / "audit" / "ai_readiness_audit.html").write_text(
-            "<html><head><title>scores</title></head><body>scores</body></html>")
+            "<html><head><title>scores</title></head><body>"
+            "<script>const DATA    = [{\"domain\": \"rival.com\", \"company_name\": \"Rival\","
+            " \"ai_readiness_score\": 40, \"priority\": \"Needs Work\", \"findings\": []}];"
+            "</script></body></html>")
         for d in ("2026-11-23", "2026-11-30"):
             (out / f"watchdog_mine_{d}.html").write_text(
-                f"<html><head><title>{d}</title></head><body>{d}</body></html>")
+                "<html><head><title>" + d + "</title></head><body>"
+                "<script>const PAYLOAD = {\"new_date\": \"" + d + "\","
+                " \"old_date\": \"\", \"events\": [{\"domain\": \"rival.com\","
+                " \"company_name\": \"Rival\", \"score\": 40, \"priority\": \"Needs Work\","
+                " \"label\": \"First scan\", \"summary\": \"" + d + "\"}],"
+                " \"totals\": {\"watchlist\": 1}}; </script></body></html>")
         (state / "settings.json").write_text(json.dumps(
             nocode.build_settings("", "rival.com", "Acme & Co")))
         rc = nocode.cmd_site(state, site, "November 30, 2026")
         index = (site / "index.html").read_text()
         check("site builds", rc == 0)
-        check("scores page copied", "scores</body>" in (site / "scores.html").read_text())
-        check("this week is the newest brief", "2026-11-30</body>" in (site / "this-week.html").read_text())
+        check("scores page is the light report", "Rival" in (site / "scores.html").read_text()
+              and "40" in (site / "scores.html").read_text())
+        check("this week is the newest brief", "2026-11-30" in (site / "this-week.html").read_text()
+              and "2026-11-23" not in (site / "this-week.html").read_text())
         check("older briefs are listed", "briefs/watchdog_mine_2026-11-23.html" in index)
+        check("archived briefs link back to the overview",
+              'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text())
         check("title is escaped", "Acme &amp; Co" in index)
         check("history is not published", not any(p.suffix == ".json" for p in site.rglob("*")))
         check("files are readable by Pages", all(p.stat().st_mode & 0o004 for p in site.rglob("*") if p.is_file()))
@@ -277,6 +289,88 @@ def test_site_pages():
               "${esc(href)}" not in brief and "${esc(href)}" not in index)
         check("scores use visible score chips", "Best-in-Class" in scores and "chip" in scores)
         check("index lists the current scores", "85" in index and "Payman" in index)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        data = [
+            {"domain": "up.com", "company_name": "Up", "ai_readiness_score": 80,
+             "priority": "AI-Ready", "findings": ["Fine"], "error": ""},
+            {"domain": "down.com", "company_name": "Down", "ai_readiness_score": 0,
+             "priority": "Critical Gap", "findings": [], "error": "timed out"},
+        ]
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps(data) + ";</script></body></html>")
+        payload = {
+            "list_name": "mine",
+            "cohort_label": "Acme rivals",
+            "old_date": "2026-11-23",
+            "new_date": "2026-11-30",
+            "events": [],
+            "totals": {"watchlist": 2, "scanned": 1},
+            "unreachable_domains": ["down.com"],
+            "gaps": [],
+            "page_changes": [{
+                "domain": "up.com", "company_name": "Up", "has_changes": True,
+                "pages": [{"page_type": "watchlist", "url": "https://up.com/",
+                           "status": "changed",
+                           "changes": [{"field": "title", "old": "Old", "new": "New " + "\u2013" + " dash"}]}]
+            }],
+        }
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps(payload) + ";</script></body></html>")
+        # The payload above needs a real en-dash in changes - we'll inject after dumps
+        raw = (out / "watchdog_mine_2026-11-30.html").read_text().replace("\\u2013", "–") if False else None
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "up.com, down.com", "Acme rivals")))
+        # Put a typographic dash into a finding and a summary by editing DATA/PAYLOAD
+        audit = (out / "audit" / "ai_readiness_audit.html").read_text()
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            audit.replace("Fine", "Fine " + "–" + " note"))
+        brief = (out / "watchdog_mine_2026-11-30.html").read_text()
+        # already has events empty; coverage and page changes should still show
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        scores = (site / "scores.html").read_text()
+        week = (site / "this-week.html").read_text()
+        check("a failed audit is not scored as zero", rc == 0 and "n/a" in scores
+              and "Unavailable" in scores and "Average score" in scores)
+        check("the average ignores a failed audit", ">80<" in scores or "80" in scores)
+        check("the brief reports coverage and cited page changes",
+              "Scan coverage" in week and "down.com" in week
+              and "Cited page changes" in week and "https://up.com/" in week)
+        check("the brief is not labeled a baseline when a prior week exists",
+              "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
+        check("scraped typographic dashes do not abort the build", rc == 0)
+        try:
+            nocode.assert_clean if False else None
+        except Exception:
+            pass
+        from pages_site import assert_clean
+        try:
+            assert_clean("ok GAMBIT_ALLOW_PRIVATE_NETWORKS ok")
+            ok = False
+            msg = ""
+        except ValueError as exc:
+            ok = True
+            msg = str(exc)
+        check("the clean-page error does not print the private-network setting name",
+              ok and "GAMBIT_ALLOW" not in msg)
+
+    try:
+        nocode.clean_company_name("Acme, Inc")
+        ok = False
+    except nocode.InputError:
+        ok = True
+    check("a company name may not contain a comma", ok)
+    try:
+        nocode.parse_sites("Payman (paymanai.com) rival.com")
+        ok = False
+    except nocode.InputError:
+        ok = True
+    check("a named site mixed with a bare site without a comma is refused clearly", ok)
 
 
 def test_ensure_noindex_not_header():

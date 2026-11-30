@@ -40,7 +40,7 @@ DEFAULT_TITLE = "My competitors"
 LIST_NAME = "mine"
 _TITLE_RE = re.compile(r"[A-Za-z0-9 .,&'()/+_-]{1,%d}" % MAX_TITLE)
 MAX_COMPANY = 40
-_COMPANY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .,&'+_-]{0,%d}" % (MAX_COMPANY - 1))
+_COMPANY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 .&'+_-]{0,%d}" % (MAX_COMPANY - 1))
 _NAMED_SITE_RE = re.compile(r"^(.+?)\s+\(([^()]+)\)$")
 _LABEL_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 _REPO_RE = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -93,7 +93,7 @@ def clean_company_name(raw: str) -> str:
         raise InputError("A company name cannot be blank when you type one in.")
     if not _COMPANY_RE.fullmatch(text) or len(text) > MAX_COMPANY:
         raise InputError("A company name can use letters, numbers, spaces and simple punctuation, "
-                         f"up to {MAX_COMPANY} characters.")
+                         f"up to {MAX_COMPANY} characters, but not commas.")
     return text
 
 
@@ -110,6 +110,8 @@ def parse_sites(raw: str) -> list[tuple[str, str]]:
         if named:
             found.append((clean_site(named.group(2)), clean_company_name(named.group(1))))
             continue
+        if "(" in chunk or ")" in chunk:
+            raise InputError("To add a name, type it like Payman (paymanai.com), and use commas between sites.")
         for part in chunk.split():
             found.append((clean_site(part), ""))
     return found
@@ -300,27 +302,22 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     audit_html = data / "audit" / "ai_readiness_audit.html"
     if audit_html.exists():
         payload = extract_json(audit_html.read_text(encoding="utf-8"), "DATA")
-        if isinstance(payload, list) and payload:
-            rows = sort_rows(payload)
-            _write_page(out / "scores.html", render_scores(title, rows))
-            has_scores = True
-        else:
-            shutil.copyfile(audit_html, out / "scores.html")
-            _ensure_noindex(out / "scores.html")
-            has_scores = True
+        rows = sort_rows(payload) if isinstance(payload, list) else []
+        _write_page(out / "scores.html", render_scores(title, rows))
+        has_scores = True
     briefs = sorted(data.glob("watchdog_*.html"), reverse=True)
     has_brief = False
-    for b in briefs:
+    for i, b in enumerate(briefs):
         dest = out / "briefs" / b.name
         raw = b.read_text(encoding="utf-8")
         brief = extract_json(raw, "PAYLOAD")
-        if isinstance(brief, dict):
-            _write_page(dest, render_brief(title, brief))
-        else:
-            dest.write_text(raw, encoding="utf-8")
-            _ensure_noindex(dest)
+        if not isinstance(brief, dict):
+            brief = {}
+        back = "index.html" if i == 0 else "../index.html"
+        _write_page(dest, render_brief(title, brief, back=back))
         if not has_brief:
-            shutil.copyfile(dest, out / "this-week.html")
+            # Newest brief is also the top-level this-week page.
+            _write_page(out / "this-week.html", render_brief(title, brief, back="index.html"))
             has_brief = True
     older = ""
     if len(briefs) > 1:
