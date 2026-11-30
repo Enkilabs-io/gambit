@@ -312,22 +312,23 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
     named = list(data.glob(f"watchdog_{LIST_NAME}_*.html"))
     briefs = sorted(named or data.glob("watchdog_*.html"), key=_brief_date, reverse=True)
     has_brief = False
+    published: list[Path] = []
     for b in briefs:
-        dest = out / "briefs" / b.name
-        raw = b.read_text(encoding="utf-8")
-        brief = extract_json(raw, "PAYLOAD")
+        brief = extract_json(b.read_text(encoding="utf-8"), "PAYLOAD")
         if not isinstance(brief, dict):
-            brief = {}
+            continue
+        dest = out / "briefs" / b.name
         _write_page(dest, render_brief(title, brief, back="../index.html", my_site=my_site))
+        published.append(b)
         if not has_brief:
             # Newest brief is also the top-level this-week page.
             _write_page(out / "this-week.html", render_brief(title, brief, back="index.html", my_site=my_site))
             has_brief = True
     older = ""
-    if len(briefs) > 1:
+    if len(published) > 1:
         items = "".join(
             f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(b.stem.rsplit("_", 1)[-1])}</a></li>'
-            for b in briefs[1:]
+            for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
     page = render_index(title, updated, rows, has_scores, has_brief, older, my_site=my_site)

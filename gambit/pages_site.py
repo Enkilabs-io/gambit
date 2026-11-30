@@ -111,17 +111,33 @@ def _esc(text: Any) -> str:
 _REFUSAL_PAGES = (
     "Refused: the site or a redirect resolves to a private or reserved address."
 )
+_GENERIC_CHECK = "This site could not be fully checked."
+_KNOWN_ERRORS = frozenset({
+    "Unreachable (timeout or DNS)",
+    "HTTPS request failed (not retried over HTTP)",
+    "did not respond.",
+})
+_TEMP_HTTP = re.compile(r"^Temporary error \(HTTP \d+\)$")
+_EXCEPTION_LEAD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:Error|Exception):")
 
 
 def _pages_safe_error(message: str) -> str:
     """Map audit errors for published Pages copy (no env var names)."""
     text = (message or "").strip()
-    if not text or _PRIVATE_NET_SETTING not in text:
-        return message or ""
+    if not text:
+        return ""
+    if _PRIVATE_NET_SETTING in text:
+        if text.startswith("Refused:"):
+            return _REFUSAL_PAGES
+        before = text.split(_PRIVATE_NET_SETTING, 1)[0].rstrip(" ,.")
+        return before or _REFUSAL_PAGES
     if text.startswith("Refused:"):
         return _REFUSAL_PAGES
-    before = text.split(_PRIVATE_NET_SETTING, 1)[0].rstrip(" ,.")
-    return before or _REFUSAL_PAGES
+    if text in _KNOWN_ERRORS or _TEMP_HTTP.match(text):
+        return text
+    if _EXCEPTION_LEAD.match(text):
+        return _GENERIC_CHECK
+    return _GENERIC_CHECK
 
 
 def _has_dash(text: str) -> bool:

@@ -461,6 +461,51 @@ def test_site_refused_audit_error_on_pages():
               "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in combined)
 
 
+def test_site_skips_broken_brief_payload():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><body><script>const PAYLOAD = null;</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Broken brief test")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        index = (site / "index.html").read_text()
+        check("cmd_site succeeds when the newest brief has no usable payload", rc == 0)
+        check("index does not advertise this week's brief", "This week's brief" not in index)
+        check("this-week.html is not published from a broken brief", not (site / "this-week.html").exists())
+        check("the broken brief is not copied into briefs", not any(site.glob("briefs/*.html")))
+
+
+def test_site_audit_errors_on_pages():
+    """Known audit errors stay readable on Pages; exception text is generic."""
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        data = [
+            {"domain": "dns-down.com", "company_name": "Dns", "ai_readiness_score": 0,
+             "priority": "", "findings": [], "error": "Unreachable (timeout or DNS)"},
+            {"domain": "exc-host.com", "company_name": "Exc", "ai_readiness_score": 0,
+             "priority": "", "findings": [], "error": "ConnectionError: reset by peer"},
+        ]
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps(data) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "dns-down.com, exc-host.com", "Audit error copy test")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        scores = (site / "scores.html").read_text()
+        check("cmd_site succeeds with mixed audit errors", rc == 0)
+        check("a known timeout or DNS message is kept on the scores page",
+              "Unreachable (timeout or DNS)" in scores)
+        check("exception-style audit errors publish generic copy",
+              "This site could not be fully checked." in scores)
+        check("published scores do not name the exception class",
+              "ConnectionError" not in scores)
+
+
 def test_site_index_hides_scores_when_audit_empty():
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")

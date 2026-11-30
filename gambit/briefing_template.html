@@ -728,7 +728,7 @@ function renderHeader() {
     `Week of ${p.new_date} · ${p.cohort_label}`;
   $("hdr-sub").textContent = (p.old_date === "baseline"
     ? `Baseline scan ${p.new_date}`
-    : `Baseline ${p.old_date} → ${p.new_date}`) + ` · ${p.cohort_label}`;
+    : `Baseline ${p.old_date} → ${p.new_date}`);
 
   $("m-watch").textContent  = p.totals.watchlist;
   $("m-events").textContent = p.events.length;
