@@ -104,6 +104,23 @@ def _esc(text: Any) -> str:
     return html.escape(_plain(text), quote=True)
 
 
+_PRIVATE_NET_SETTING = "GAMBIT_ALLOW_PRIVATE_NETWORKS"
+_REFUSAL_PAGES = (
+    "Refused: the site or a redirect resolves to a private or reserved address."
+)
+
+
+def _pages_safe_error(message: str) -> str:
+    """Map audit errors for published Pages copy (no env var names)."""
+    text = (message or "").strip()
+    if not text or _PRIVATE_NET_SETTING not in text:
+        return message or ""
+    if text.startswith("Refused:"):
+        return _REFUSAL_PAGES
+    before = text.split(_PRIVATE_NET_SETTING, 1)[0].rstrip(" ,.")
+    return before or _REFUSAL_PAGES
+
+
 def _has_dash(text: str) -> bool:
     return any(d in text for d in _DASHES)
 
@@ -314,8 +331,6 @@ def _fixes(row: dict, compact: bool) -> str:
     if not parts:
         return ""
     body = "".join(parts)
-    if len(findings) <= 1 and not action_items:
-        return body
     return f'<details class="more"><summary>What to fix</summary>{body}</details>'
 
 
@@ -329,7 +344,9 @@ def _site_card(row: dict, compact: bool, my_site: str = "") -> str:
     if is_you(domain, my_site):
         name_html += ' <span class="chip you">You</span>'
     if is_failed(row):
-        why = row.get("error") or "This site did not respond, so there is no score this week."
+        why = _pages_safe_error(
+            row.get("error") or "This site did not respond, so there is no score this week."
+        )
         return (
             f'<article class="card">'
             f'<div class="row"><div class="main">'
@@ -460,7 +477,7 @@ def _coverage(missed: list, gaps: list, my_site: str = "") -> str:
         if isinstance(domain, dict):
             host = domain.get("domain") or ""
             label = display_name(host, domain.get("company_name"), my_site)
-            why = domain.get("error") or "did not respond."
+            why = _pages_safe_error(domain.get("error") or "did not respond.")
             items.append(f'<li>{_esc(label)} ({_esc(host)}): {_esc(why)}</li>')
         else:
             items.append(f'<li>{_esc(domain)} did not respond.</li>')

@@ -301,6 +301,9 @@ def test_site_pages():
               "${esc(href)}" not in brief and "${esc(href)}" not in index)
         check("scores use visible score chips", "Best-in-Class" in scores and "chip" in scores)
         check("index lists the current scores", "85" in index and "Payman" in index)
+        check("a single finding on the scores page still sits in What to fix",
+              scores.count("What to fix") >= 1 and "No llms-full.txt" in scores
+              and "<details" in scores)
 
     with tempfile.TemporaryDirectory() as tmp:
         state, site = Path(tmp, "state"), Path(tmp, "_site")
@@ -401,6 +404,53 @@ def test_site_pages():
     except nocode.InputError:
         ok = True
     check("a named site mixed with a bare site without a comma is refused clearly", ok)
+
+
+def test_site_refused_audit_error_on_pages():
+    """Audit refusal copy must publish without naming the private-network env var."""
+    import audit
+
+    refused = audit._refused_message()
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        (out / "audit").mkdir(parents=True)
+        data = [
+            {"domain": "blocked-host.com", "company_name": "Blocked", "ai_readiness_score": 0,
+             "priority": "", "findings": [], "error": refused},
+        ]
+        (out / "audit" / "ai_readiness_audit.html").write_text(
+            "<html><head><title>x</title></head><body><script>const DATA = "
+            + json.dumps(data) + ";</script></body></html>")
+        payload = {
+            "list_name": "mine",
+            "cohort_label": "Blocked scan",
+            "new_date": "2026-11-30",
+            "events": [],
+            "totals": {"watchlist": 1, "scanned": 0},
+            "unreachable_domains": [
+                {"domain": "blocked-host.com", "company_name": "Blocked", "error": refused},
+            ],
+            "gaps": [],
+        }
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps(payload) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "blocked-host.com", "Blocked scan")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        scores = (site / "scores.html").read_text()
+        week = (site / "this-week.html").read_text()
+        index = (site / "index.html").read_text()
+        combined = scores + week + index
+        check("cmd_site succeeds when audit errors name the private-network switch",
+              rc == 0)
+        check("the scores page still explains a private-network refusal",
+              "private or reserved address" in scores and "Refused:" in scores)
+        check("the brief still explains scan coverage for a refused host",
+              "Scan coverage" in week and "private or reserved address" in week)
+        check("published HTML never names GAMBIT_ALLOW_PRIVATE_NETWORKS",
+              "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in combined)
 
 
 def test_ensure_noindex_not_header():
