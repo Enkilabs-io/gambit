@@ -211,8 +211,11 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
     tracked = totals.get("watchlist") or totals.get("scanned") or len(events)
     new_date = payload.get("new_date") or ""
     old_date = payload.get("old_date") or ""
-    if old_date and old_date != "baseline" and new_date and old_date != new_date:
-        when = f"{old_date} to {new_date}. "
+    if old_date and old_date != "baseline" and new_date:
+        if old_date == new_date:
+            when = f"Compared again on {new_date}. "
+        else:
+            when = f"{old_date} to {new_date}. "
     elif new_date:
         when = f"{new_date} baseline. "
     else:
@@ -245,10 +248,8 @@ def render_brief(title: str, payload: dict, back: str = "index.html") -> str:
 
 
 def is_failed(row: dict) -> bool:
-    if (row.get("error") or "").strip():
-        return True
-    checks = row.get("failed_checks") or []
-    return bool(checks)
+    """True only when the audit itself failed and there is no usable score."""
+    return bool((row.get("error") or "").strip())
 
 
 def _site_card(row: dict, compact: bool) -> str:
@@ -276,7 +277,13 @@ def _site_card(row: dict, compact: bool) -> str:
     klass = tier_class(priority)
     findings = row.get("findings") or []
     finding = findings[0] if findings and not compact else ""
-    extra = f'<p class="find">{_esc(finding)}</p>' if finding else ""
+    checks = [str(c) for c in (row.get("failed_checks") or []) if c]
+    notes = []
+    if finding:
+        notes.append(finding)
+    if checks and not compact:
+        notes.append("Some extra checks did not finish: " + ", ".join(checks) + ".")
+    extra = "".join(f'<p class="find">{_esc(n)}</p>' for n in notes)
     return (
         f'<article class="card {klass}">'
         f'<div class="row"><div class="main">'
@@ -333,7 +340,8 @@ def _page_changes(rows: list[dict]) -> str:
         bits = []
         for page in pages:
             url = page.get("url") or ""
-            label = page.get("page_type") or "page"
+            label = {"owned": "Your site", "pinned": "Monitored page", "watchlist": "Homepage"}.get(
+                page.get("page_type") or "", page.get("page_type") or "page")
             if url:
                 bits.append(f'<p class="find"><a href="{_esc(url)}" rel="noopener">{_esc(url)}</a> ({_esc(label)})</p>')
             else:

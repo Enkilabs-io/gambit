@@ -305,9 +305,13 @@ def cmd_site(state: Path, out: Path, updated: str) -> int:
         rows = sort_rows(payload) if isinstance(payload, list) else []
         _write_page(out / "scores.html", render_scores(title, rows))
         has_scores = True
-    briefs = sorted(data.glob("watchdog_*.html"), reverse=True)
+    def _brief_date(path: Path) -> str:
+        return path.stem.rsplit("_", 1)[-1]
+
+    named = list(data.glob(f"watchdog_{LIST_NAME}_*.html"))
+    briefs = sorted(named or data.glob("watchdog_*.html"), key=_brief_date, reverse=True)
     has_brief = False
-    for i, b in enumerate(briefs):
+    for b in briefs:
         dest = out / "briefs" / b.name
         raw = b.read_text(encoding="utf-8")
         brief = extract_json(raw, "PAYLOAD")

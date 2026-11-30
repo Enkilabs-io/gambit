@@ -300,7 +300,8 @@ def test_site_pages():
         (out / "audit").mkdir(parents=True)
         data = [
             {"domain": "up.com", "company_name": "Up", "ai_readiness_score": 80,
-             "priority": "AI-Ready", "findings": ["Fine"], "error": ""},
+             "priority": "AI-Ready", "findings": ["Fine"], "error": "",
+             "failed_checks": ["hiring"]},
             {"domain": "down.com", "company_name": "Down", "ai_readiness_score": 0,
              "priority": "Critical Gap", "findings": [], "error": "timed out"},
         ]
@@ -341,6 +342,8 @@ def test_site_pages():
         week = (site / "this-week.html").read_text()
         check("a failed audit is not scored as zero", rc == 0 and "n/a" in scores
               and "Unavailable" in scores and "Average score" in scores)
+        check("a finished score is kept when only an extra check failed",
+              "Some extra checks did not finish: hiring." in scores and "80" in scores)
         check("the average ignores a failed audit", ">80<" in scores or "80" in scores)
         check("the brief reports coverage and cited page changes",
               "Scan coverage" in week and "down.com" in week
@@ -348,6 +351,8 @@ def test_site_pages():
               and "title: Old to New" in week)
         check("the brief is not labeled a baseline when a prior week exists",
               "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
+        # hiring-only failed_checks must not hide a real score
+
         check("scraped typographic dashes do not abort the build", rc == 0)
         try:
             nocode.assert_clean if False else None
