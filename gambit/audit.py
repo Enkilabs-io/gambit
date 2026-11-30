@@ -235,10 +235,12 @@ def fetch(url: str, session: requests.Session, retries: int = 2,
             # Timeouts and resets are transient more often than not - retry.
             if attempt < retries:
                 time.sleep(delays[min(attempt, len(delays) - 1)])
-        except requests.RequestException:
+        except requests.RequestException as exc:
             # Anything else (bad URL, too many redirects, a refused https to
             # http redirect) is not going to heal on retry - bail immediately.
-            _note_failure(session, "other")
+            # A host refused for resolving to a non-public address is noted
+            # separately so the scan can say why, instead of a bare failure.
+            _note_failure(session, "blocked" if "non-public" in str(exc) else "other")
             return None
     _note_failure(session, "transport")  # timeouts and resets on every attempt
     return None
@@ -738,7 +740,13 @@ def audit_domain(domain: str, company_name: str = "",
             # Plain HTTP only when HTTPS cannot be reached at all (DNS, connect,
             # TLS, timeout). A refused HTTPS to HTTP redirect or a redirect
             # loop is an answer, never a reason to scan the site over HTTP.
-            if getattr(session, "last_fetch_failure", "transport") != "transport":
+            failure = getattr(session, "last_fetch_failure", "transport")
+            if failure == "blocked":
+                a.error = ("Refused: the host resolves to a private or reserved address. "
+                           "Behind a VPN or proxy that answers DNS with fake IPs? "
+                           "See GAMBIT_ALLOW_PRIVATE_NETWORKS in the README")
+                return a
+            if failure != "transport":
                 a.error = "HTTPS request failed (not retried over HTTP)"
                 return a
             hp = fetch(f"http://{d}/", session)

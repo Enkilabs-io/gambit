@@ -745,6 +745,7 @@ def write_changelog_md(
     unreachable_domains: list[dict] | None = None,
     scanned: int = 0,
     partial: list[str] | None = None,
+    baseline: bool = False,
 ) -> None:
     by_cat: dict[str, list[dict]] = {}
     for e in events:
@@ -787,10 +788,14 @@ def write_changelog_md(
     if partial:
         lines += ["Some checks failed this run and kept their last values, so changes in "
                   "those checks are not reported:", ""]
-        lines += [f"- `{_md(p)}`" for p in partial]
+        lines += [f"- {_md(p)}" for p in partial]
         lines.append("")
 
-    if not events:
+    if not events and baseline:
+        lines += ["_Baseline saved. This is the first scan of this watchlist, so there is "
+                  "nothing to compare yet. The next run reports what changed. The HTML "
+                  "brief lists each site's starting score._", ""]
+    elif not events:
         if unreachable_domains:
             lines += [
                 f"_No changes detected across the {scanned} domain(s) that responded._",
@@ -1183,6 +1188,7 @@ def run_watchdog(
         unreachable_domains=unreachable,
         scanned=scanned,
         partial=partial,
+        baseline=prior is None,
     )
 
     from page_monitor import citations

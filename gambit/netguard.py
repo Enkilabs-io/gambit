@@ -302,6 +302,13 @@ class PublicOnlyAdapter(HTTPAdapter):
             # Discard it unread, so a hostile redirect cannot exhaust memory.
             resp._content = b""
             resp._content_consumed = True
+            # Drop the connection instead of returning it to the pool with
+            # an unread body: a same-host redirect (for example /sitemap.xml
+            # to /sitemap_index.xml) would otherwise reuse a connection that
+            # is still mid-response and fail with ResponseNotReady.
+            conn = getattr(resp.raw, "connection", None)
+            if conn is not None:
+                conn.close()
             resp.close()
         elif not kwargs.get("stream"):
             # A non-streamed request would load the whole body; cap it.

@@ -10,7 +10,12 @@ Gambit scans a list of domains for public signals aimed at AI crawlers and assis
 
 ## Get the code
 
-Clone this repository (use the Clone button on its GitHub page) and open a terminal in the folder it creates. Every command below runs from that folder.
+```bash
+git clone https://github.com/Enkilabs-io/gambit.git
+cd gambit
+```
+
+Every command below runs from that folder.
 
 ## Try the demo (no config)
 
@@ -41,6 +46,19 @@ python3 -m venv .venv && . .venv/bin/activate   # on Debian or Ubuntu first: sud
 pip install -r requirements.txt
 make demo
 ```
+
+## Scan your own list now (about 2 minutes, no keys)
+
+The demo uses fictional data. To see real results for sites you choose, without setting up Slack or email:
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+(umask 077 && mkdir -p data && cp examples/watchlist.csv data/watchlist.csv)   # then put your competitors' domains in it
+make audit
+```
+
+Then open `data/output/audit/ai_readiness_audit.html` in a browser (an Excel copy sits next to it). Add your own domain to the list to see where you stand next to them. The weekly digest below adds history: its first run saves a baseline, and each later run reports what changed.
 
 ## Run the weekly digest
 
@@ -214,6 +232,12 @@ Gambit only reads public pages and declares itself in the user agent. Per domain
 - Generated HTML reports are self-contained: opening one loads nothing from the network (no web fonts, scripts or images), and a content security policy in each report blocks outside requests. Reports carry a small "Powered by Gambit" footer link by default. Set `GAMBIT_REPORT_FOOTER=0` to hide it.
 - Cloud metadata and link-local addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::/32`, and the Alibaba, Azure and Oracle metadata endpoints) are refused on every hop and on the connected address even when `GAMBIT_ALLOW_PRIVATE_NETWORKS=1`, so a watched site cannot redirect the scanner at an instance's credentials. That switch opens internal addresses, including private ranges such as `10.0.0.0/8` or `192.168.0.0/16` and loopback, while cloud metadata addresses stay blocked.
 - The scanner refuses to fetch hosts that resolve to private, loopback, link-local or reserved addresses, checks again on every redirect, and dials only the address it validated (so DNS rebinding is refused too). To keep that check meaningful, the scanner ignores `HTTP_PROXY`/`HTTPS_PROXY` and always connects directly. Delivery is direct too: Slack posts straight to `hooks.slack.com` (set `GAMBIT_SLACK_USE_PROXY=1` only if you can reach Slack solely through `HTTPS_PROXY`), and email connects straight to your `SMTP_HOST`. If you sit behind a proxy that answers DNS with fake private IPs (some VPN and "fake-IP" proxy setups do), set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1`, and only then.
+
+## Troubleshooting
+
+- **Every site shows `!` and a score of 0, and the run finishes in under a second.** Your network answers DNS with private or reserved addresses (common with some VPNs, "fake IP" proxies and sandboxes), and Gambit refuses those by design. Check with `python3 -c "import socket; print(socket.gethostbyname('example.com'))"`: an address starting with `10.`, `172.16` to `172.31`, `192.168.` or `198.18.` confirms it. Set `GAMBIT_ALLOW_PRIVATE_NETWORKS=1` in `.env` (or your shell) only in that case. See "Privacy and network notes" above.
+- **Every site is "Unreachable (timeout or DNS)" under Docker Compose, but `make run` works.** The container cannot resolve names on the Compose network. Check your Docker DNS settings, or use the Python path.
+- **`pip install` says "externally managed environment".** Create and activate the virtual environment first (`python3 -m venv .venv && . .venv/bin/activate`). On Debian or Ubuntu install `python3-venv` first.
 
 ## Development
 
