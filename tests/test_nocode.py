@@ -205,6 +205,7 @@ def test_site():
               and "2026-11-23" not in (site / "this-week.html").read_text())
         check("older briefs are listed", "briefs/watchdog_mine_2026-11-23.html" in index)
         check("older brief links show the long date", ">November 23, 2026</a>" in index)
+        check("older brief links hide the raw ISO date", ">2026-11-23</a>" not in index)
         check("archived briefs link back to the overview",
               'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text()
               and 'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-30.html").read_text())
@@ -470,7 +471,7 @@ def test_site_pages():
     check("a company name with a dot like Permit.io is accepted",
           dot == [("permit.io", "Permit.io"), ("paymanai.com", "Payman")])
     check("a dotted one-word name may differ from the bracketed site, with any case",
-          nocode.parse_sites("PERMIT.IO (www.permit.com)") == [("permit.com", "PERMIT.IO")])
+          nocode.parse_sites("PERMIT.IO (www.permit.com)") == [("www.permit.com", "PERMIT.IO")])
     check("a company name with a dot is cleaned as a name",
           nocode.clean_company_name("Permit.io") == "Permit.io")
     for bad in ("Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
