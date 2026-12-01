@@ -469,9 +469,11 @@ def test_site_pages():
     dot = nocode.parse_sites("Permit.io (permit.io), Payman (paymanai.com)")
     check("a company name with a dot like Permit.io is accepted",
           dot == [("permit.io", "Permit.io"), ("paymanai.com", "Payman")])
+    check("a dotted one-word name may differ from the bracketed site, with any case",
+          nocode.parse_sites("PERMIT.IO (www.permit.com)") == [("permit.com", "PERMIT.IO")])
     check("a company name with a dot is cleaned as a name",
           nocode.clean_company_name("Permit.io") == "Permit.io")
-    for bad in ("rival.com (x.com)", "Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
+    for bad in ("Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
                 "<script>.io (x.com)", "Permit.io\"onload=1 (x.com)", "Permit.io (x.com) y.com"):
         try:
             nocode.parse_sites(bad)

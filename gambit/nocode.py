@@ -104,18 +104,15 @@ def clean_company_name(raw: str) -> str:
 
 _MIXED_SITES_MSG = (
     "To add a name, type it like Payman (paymanai.com), and use commas between sites. "
-    "A name that contains a website can only be that same website, like Permit.io (permit.io)."
+    "A name with several words cannot contain a website, but one word like Permit.io is fine."
 )
 
 
-def _name_embeds_site(name: str, host: str = "") -> bool:
+def _name_embeds_site(name: str) -> bool:
     parts = name.split()
     if len(parts) == 1:
-        # One word such as Permit.io is a name when it is the bracketed site itself.
-        try:
-            return clean_site(parts[0]) != host
-        except InputError:
-            return False
+        # One word such as Permit.io is a company name, not a stray website.
+        return False
     for part in parts:
         try:
             clean_site(part)
@@ -136,10 +133,9 @@ def parse_sites(raw: str) -> list[tuple[str, str]]:
     for chunk in chunks:
         named = _NAMED_SITE_RE.fullmatch(chunk)
         if named:
-            host = clean_site(named.group(2))
-            if _name_embeds_site(named.group(1), host):
+            if _name_embeds_site(named.group(1)):
                 raise InputError(_MIXED_SITES_MSG)
-            found.append((host, clean_company_name(named.group(1))))
+            found.append((clean_site(named.group(2)), clean_company_name(named.group(1))))
             continue
         if "(" in chunk or ")" in chunk:
             raise InputError(_MIXED_SITES_MSG)
