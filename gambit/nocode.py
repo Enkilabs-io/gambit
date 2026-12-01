@@ -29,7 +29,7 @@ from pathlib import Path
 import clock
 from pages_site import (
     assert_clean,
-    _date_label,
+    date_label,
     brief_card_copy,
     extract_json,
     long_date,
@@ -103,15 +103,19 @@ def clean_company_name(raw: str) -> str:
 
 
 _MIXED_SITES_MSG = (
-    "To add a name, type it like Payman (paymanai.com), and use commas between sites."
+    "To add a name, type it like Payman (paymanai.com), and use commas between sites. "
+    "A name that contains a website can only be that same website, like Permit.io (permit.io)."
 )
 
 
-def _name_embeds_site(name: str) -> bool:
+def _name_embeds_site(name: str, host: str = "") -> bool:
     parts = name.split()
     if len(parts) == 1:
-        # One word such as Permit.io is a name, not a stray website.
-        return False
+        # One word such as Permit.io is a name when it is the bracketed site itself.
+        try:
+            return clean_site(parts[0]) != host
+        except InputError:
+            return False
     for part in parts:
         try:
             clean_site(part)
@@ -132,9 +136,10 @@ def parse_sites(raw: str) -> list[tuple[str, str]]:
     for chunk in chunks:
         named = _NAMED_SITE_RE.fullmatch(chunk)
         if named:
-            if _name_embeds_site(named.group(1)):
+            host = clean_site(named.group(2))
+            if _name_embeds_site(named.group(1), host):
                 raise InputError(_MIXED_SITES_MSG)
-            found.append((clean_site(named.group(2)), clean_company_name(named.group(1))))
+            found.append((host, clean_company_name(named.group(1))))
             continue
         if "(" in chunk or ")" in chunk:
             raise InputError(_MIXED_SITES_MSG)
@@ -371,11 +376,11 @@ def cmd_site(state: Path, out: Path, updated: str | None = None,
                 stale_run = True
             continue
         dest = out / "briefs" / b.name
-        archived_title = (brief.get("cohort_label") or "").strip() or title
+        archived_title = str(brief.get("cohort_label") or "").strip() or title
         _write_page(dest, render_brief(archived_title, brief, back="../index.html", my_site=my_site))
         published.append(b)
         if not has_brief:
-            brief_label = brief_card_copy((brief.get("new_date") or "").strip())
+            brief_label = brief_card_copy(brief.get("new_date") or "")
             # Newest brief is also the top-level this-week page.
             _write_page(
                 out / "this-week.html",
@@ -393,7 +398,7 @@ def cmd_site(state: Path, out: Path, updated: str | None = None,
     older = ""
     if len(published) > 1:
         items = "".join(
-            f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(_date_label(b.stem.rsplit("_", 1)[-1]))}</a></li>'
+            f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(date_label(b.stem.rsplit("_", 1)[-1]))}</a></li>'
             for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"

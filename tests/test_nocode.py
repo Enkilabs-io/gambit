@@ -471,7 +471,7 @@ def test_site_pages():
           dot == [("permit.io", "Permit.io"), ("paymanai.com", "Payman")])
     check("a company name with a dot is cleaned as a name",
           nocode.clean_company_name("Permit.io") == "Permit.io")
-    for bad in ("Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
+    for bad in ("rival.com (x.com)", "Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
                 "<script>.io (x.com)", "Permit.io\"onload=1 (x.com)", "Permit.io (x.com) y.com"):
         try:
             nocode.parse_sites(bad)
@@ -938,6 +938,26 @@ def test_site_builds_with_non_numeric_totals_and_score():
               "Unavailable" in scores and "<b>0<small>/100</small></b>" not in scores)
         check("brief page falls back tracked count to event length",
               "<b>1</b><span>Sites tracked</span>" in week)
+
+
+def test_site_builds_with_numeric_dates_and_label():
+    with tempfile.TemporaryDirectory() as tmp:
+        state, site = Path(tmp, "state"), Path(tmp, "_site")
+        out = state / "data" / "output"
+        out.mkdir(parents=True)
+        (out / "watchdog_mine_2026-11-30.html").write_text(
+            "<html><head><title>x</title></head><body><script>const PAYLOAD = "
+            + json.dumps({
+                "list_name": "mine", "cohort_label": 12345,
+                "new_date": 20261130, "old_date": 20261123,
+                "events": [], "totals": {"watchlist": 1},
+            }) + ";</script></body></html>")
+        (state / "settings.json").write_text(json.dumps(
+            nocode.build_settings("", "rival.com", "Numeric dates")))
+        rc = nocode.cmd_site(state, site, "November 30, 2026")
+        check("cmd_site succeeds when brief dates and label are numbers", rc == 0)
+        check("the numeric dates are shown as text",
+              "20261123 to 20261130" in (site / "this-week.html").read_text())
 
 
 def test_page_change_url_escapes_non_http_schemes():
