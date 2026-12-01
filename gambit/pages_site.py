@@ -253,6 +253,12 @@ def long_date(d: _dt.date) -> str:
     return f"{d.strftime('%B')} {d.day}, {d.year}"
 
 
+def _date_label(raw: str) -> str:
+    """Long form like November 30, 2026 when raw is an ISO date, else raw."""
+    d = _parse_iso_date(raw)
+    return long_date(d) if d else raw
+
+
 def _iso_week(d: _dt.date) -> tuple[int, int]:
     y, w, _ = d.isocalendar()
     return y, w
@@ -351,13 +357,15 @@ def render_brief(title: str, payload: dict, back: str = "index.html",
     tracked = _safe_int(tracked_raw, len(events))
     new_date = payload.get("new_date") or ""
     old_date = payload.get("old_date") or ""
+    new_label = _date_label(new_date)
+    old_label = _date_label(old_date)
     if old_date and old_date != "baseline" and new_date:
         if old_date == new_date:
-            when = f"Compared again on {new_date}. "
+            when = f"Compared again on {new_label}. "
         else:
-            when = f"{old_date} to {new_date}. "
+            when = f"{old_label} to {new_label}. "
     elif new_date:
-        when = f"{new_date} baseline. "
+        when = f"{new_label} baseline. "
     else:
         when = ""
     blocks = []

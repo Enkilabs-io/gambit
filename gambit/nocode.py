@@ -107,7 +107,11 @@ _MIXED_SITES_MSG = (
 
 
 def _name_embeds_site(name: str) -> bool:
-    for part in name.split():
+    parts = name.split()
+    if len(parts) == 1:
+        # One word such as Permit.io is a name, not a stray website.
+        return False
+    for part in parts:
         try:
             clean_site(part)
             return True

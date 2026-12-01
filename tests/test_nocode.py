@@ -425,7 +425,7 @@ def test_site_pages():
               "Notes on" in week and "in docs" in week
               and "GAMBIT_ALLOW_PRIVATE_NETWORKS" not in week)
         check("the brief is not labeled a baseline when a prior week exists",
-              "2026-11-23 to 2026-11-30" in week and "baseline" not in week.lower())
+              "November 23, 2026 to November 30, 2026" in week and "baseline" not in week.lower())
         # hiring-only failed_checks must not hide a real score
 
         check("scraped typographic dashes do not abort the build", rc == 0)
@@ -465,6 +465,26 @@ def test_site_pages():
         except nocode.InputError:
             saved_ok = True
         check("a saved company name containing a comma is rejected", saved_ok)
+    dot = nocode.parse_sites("Permit.io (permit.io), Payman (paymanai.com)")
+    check("a company name with a dot like Permit.io is accepted",
+          dot == [("permit.io", "Permit.io"), ("paymanai.com", "Payman")])
+    check("a company name with a dot is cleaned as a name",
+          nocode.clean_company_name("Permit.io") == "Permit.io")
+    for bad in ("Permit.io Inc (permit.io)", "rival.com other.io (x.com)",
+                "<script>.io (x.com)", "Permit.io\"onload=1 (x.com)", "Permit.io (x.com) y.com"):
+        try:
+            nocode.parse_sites(bad)
+            ok = False
+        except nocode.InputError:
+            ok = True
+        check(f"unsafe or mixed name still refused: {bad[:24]}", ok)
+    from pages_site import render_brief as _rb
+    wk = _rb("T", {"new_date": "2026-11-30", "old_date": "baseline", "events": []})
+    check("a baseline brief shows the date in long form", "November 30, 2026 baseline" in wk and "2026-11-30" not in wk)
+    wk = _rb("T", {"new_date": "2026-11-30", "old_date": "2026-11-30", "events": []})
+    check("a same-day brief shows the long date", "Compared again on November 30, 2026" in wk)
+    wk = _rb("T", {"new_date": "<b>x", "old_date": "baseline", "events": []})
+    check("a non-date label is still escaped", "&lt;b&gt;x" in wk and "<b>x" not in wk)
     try:
         nocode.parse_sites("Payman (paymanai.com) rival.com")
         ok = False
@@ -984,7 +1004,7 @@ def test_site_uses_previous_brief_when_newest_payload_broken():
         label = "Latest brief (dated November 23, 2026)"
         check("cmd_site publishes the older brief when the newest payload is broken", rc == 0)
         check("this-week.html comes from the older week",
-              "Older week content" in week and "2026-11-23" in week)
+              "Older week content" in week and "November 23, 2026" in week)
         check("this-week shows a stale-run notice when the newest brief is broken",
               "The latest run did not produce a usable brief" in week)
         check("index shows a stale-run notice when the newest brief is broken",
