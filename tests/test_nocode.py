@@ -204,6 +204,7 @@ def test_site():
         check("this week is the newest brief", "2026-11-30" in (site / "this-week.html").read_text()
               and "2026-11-23" not in (site / "this-week.html").read_text())
         check("older briefs are listed", "briefs/watchdog_mine_2026-11-23.html" in index)
+        check("older brief links show the long date", ">November 23, 2026</a>" in index)
         check("archived briefs link back to the overview",
               'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-23.html").read_text()
               and 'href="../index.html"' in (site / "briefs" / "watchdog_mine_2026-11-30.html").read_text())
@@ -483,6 +484,8 @@ def test_site_pages():
     check("a baseline brief shows the date in long form", "November 30, 2026 baseline" in wk and "2026-11-30" not in wk)
     wk = _rb("T", {"new_date": "2026-11-30", "old_date": "2026-11-30", "events": []})
     check("a same-day brief shows the long date", "Compared again on November 30, 2026" in wk)
+    wk = _rb("T", {"new_date": 20261130, "old_date": 20261123, "events": []})
+    check("a numeric date does not crash the brief", "20261123 to 20261130" in wk)
     wk = _rb("T", {"new_date": "<b>x", "old_date": "baseline", "events": []})
     check("a non-date label is still escaped", "&lt;b&gt;x" in wk and "<b>x" not in wk)
     try:

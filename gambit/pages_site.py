@@ -240,7 +240,7 @@ _LATEST_BRIEF_DESC = "The most recent weekly brief Gambit could build."
 
 
 def _parse_iso_date(raw: str) -> _dt.date | None:
-    s = (raw or "").strip()
+    s = raw.strip() if isinstance(raw, str) else ""
     if not s:
         return None
     try:
@@ -256,7 +256,7 @@ def long_date(d: _dt.date) -> str:
 def _date_label(raw: str) -> str:
     """Long form like November 30, 2026 when raw is an ISO date, else raw."""
     d = _parse_iso_date(raw)
-    return long_date(d) if d else raw
+    return long_date(d) if d else str(raw)
 
 
 def _iso_week(d: _dt.date) -> tuple[int, int]:

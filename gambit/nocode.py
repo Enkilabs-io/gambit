@@ -29,6 +29,7 @@ from pathlib import Path
 import clock
 from pages_site import (
     assert_clean,
+    _date_label,
     brief_card_copy,
     extract_json,
     long_date,
@@ -392,7 +393,7 @@ def cmd_site(state: Path, out: Path, updated: str | None = None,
     older = ""
     if len(published) > 1:
         items = "".join(
-            f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(b.stem.rsplit("_", 1)[-1])}</a></li>'
+            f'<li><a href="briefs/{html.escape(b.name)}">{html.escape(_date_label(b.stem.rsplit("_", 1)[-1]))}</a></li>'
             for b in published[1:]
         )
         older = f"<h2>Earlier weeks</h2><ul>{items}</ul>"
