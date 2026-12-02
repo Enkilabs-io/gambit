@@ -242,6 +242,9 @@ _TOGGLE = (
 
 
 def _shell(title: str, body: str, prefix: str = "") -> str:
+    # theme.js is a plain (not async, not deferred) script in <head>, before
+    # <body> exists. The browser holds the first paint until it has run, so the
+    # saved Light / Dark choice is on <html> before anything is drawn.
     title_t = _esc(title)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

@@ -276,6 +276,11 @@ def test_theme_toggle():
                   and text.count('type="button"') == 2 and text.count('aria-pressed="false"') == 2)
             check(f"{n} toggle sits before the page content",
                   text.index("theme-toggle") < text.index("<h1>"))
+            tag = re.search(r"<script\b[^>]*\bsrc=[^>]*>", text)
+            check(f"{n} loads theme.js as a blocking script in head, before the body is parsed",
+                  bool(tag) and not re.search(r"\b(async|defer|type=)", tag.group(0))
+                  and text.index(tag.group(0)) < text.index("<body>")
+                  and text.index('<link rel="stylesheet"') < text.index(tag.group(0)))
             check(f"{n} keeps noindex", 'name="robots" content="noindex"' in text)
             check(f"{n} has no inline script, handler or javascript url",
                   re.search(r"<script(?![^>]*\bsrc=)", text, re.I) is None
