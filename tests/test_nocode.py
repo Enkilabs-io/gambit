@@ -315,6 +315,8 @@ def test_theme_toggle():
               ':root[data-theme="dark"] .theme-btn[data-theme-choice="dark"]' in css
               and ':root[data-theme="light"] .theme-btn[data-theme-choice="light"]' in css
               and ":focus-visible" in css)
+        check("the selected button has a non-colour cue (outline ring and heavier weight)",
+              "box-shadow:inset 0 0 0 1.5px var(--navy)" in css and "font-weight:700" in css)
         check("theme-color follows the theme from the head, not only after the DOM loads",
               js.index("chrome(current())") < js.index("DOMContentLoaded"))
         check("theme assets have no dashes, env names or eval",
