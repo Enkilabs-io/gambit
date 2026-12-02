@@ -34,18 +34,24 @@
       buttons[i].setAttribute("aria-pressed", on ? "true" : "false");
     }
     chrome(theme);
+    /* The switch stays hidden until its pressed state is right. */
+    if (root.className.indexOf("js-ready") < 0) {
+      root.className += (root.className ? " " : "") + "js-ready";
+    }
   }
 
-  root.className += (root.className ? " " : "") + "js";
   root.setAttribute("data-theme", current());
   chrome(current());
 
+  function onSystemChange() {
+    if (!saved) {
+      paint();
+    }
+  }
   if (query && query.addEventListener) {
-    query.addEventListener("change", function () {
-      if (!saved) {
-        paint();
-      }
-    });
+    query.addEventListener("change", onSystemChange);
+  } else if (query && query.addListener) {
+    query.addListener(onSystemChange);
   }
 
   document.addEventListener("DOMContentLoaded", function () {

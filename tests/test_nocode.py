@@ -289,8 +289,17 @@ def test_theme_toggle():
                   and "http" not in csp and "*" not in csp)
         js = (site / "theme.js").read_text()
         css = (site / "theme.css").read_text()
+        src_dir = Path(nocode.__file__).parent / "pages_static"
+        check("published theme assets are byte for byte the source files",
+              js == (src_dir / "theme.js").read_text() and css == (src_dir / "theme.css").read_text())
+        for path in pages:
+            rel = "../" if path.parent.name == "briefs" else ""
+            check(f"{path.name} asset links resolve to published files",
+                  (path.parent / f"{rel}theme.js").resolve() == (site / "theme.js").resolve()
+                  and (path.parent / f"{rel}theme.css").resolve() == (site / "theme.css").resolve())
         check("theme.js keeps localStorage in try/catch",
               js.count("localStorage") == 2 and js.count("try {") == 2 and js.count("catch (e)") == 2)
+        check("theme.js falls back to addListener for older browsers", "addListener" in js)
         check("theme.js reads prefers-color-scheme and the saved key",
               "prefers-color-scheme: dark" in js and "gambit-theme" in js)
         inline = pages_site.CSS
@@ -299,8 +308,9 @@ def test_theme_toggle():
                        + pages_site._DARK_VARS + "}}")
         check("the dark palette ships inline, once for a saved choice and once for the device setting",
               dark_block in inline and media_block in inline)
-        check("the no-JS toggle is hidden inline and shown only once theme.js adds html.js",
-              ".theme-toggle{display:none}" in inline and "html.js .theme-toggle{display:inline-flex}" in inline)
+        check("the switch is hidden inline and shown only once theme.js has set its pressed state",
+              ".topbar{display:none}" in inline and "html.js-ready .topbar{display:flex}" in inline
+              and "js-ready" in js)
         check("the switch shows its selected state from data-theme before the DOM is ready",
               ':root[data-theme="dark"] .theme-btn[data-theme-choice="dark"]' in css
               and ':root[data-theme="light"] .theme-btn[data-theme-choice="light"]' in css

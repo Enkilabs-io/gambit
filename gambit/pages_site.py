@@ -123,7 +123,7 @@ CSS += (
     ":root{color-scheme:light}\n"
     ":root[data-theme=\"dark\"]{" + _DARK_VARS + "}\n"
     "@media (prefers-color-scheme:dark){:root:not([data-theme=\"light\"]){" + _DARK_VARS + "}}\n"
-    ".theme-toggle{display:none}\nhtml.js .theme-toggle{display:inline-flex}\n"
+    ".topbar{display:none}\nhtml.js-ready .topbar{display:flex}\n"
 )
 
 
