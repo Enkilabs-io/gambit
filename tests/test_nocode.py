@@ -331,6 +331,21 @@ def test_theme_toggle():
               "background:#E8DFD0" not in pages_site.CSS and "background:#EDE7DA" not in pages_site.CSS)
 
 
+def test_theme_script_behavior():
+    """Execute theme.js in a fake DOM: choices, persistence, device changes, blocked storage."""
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        print("  skip  node is not installed; theme.js behavior is covered in CI where it is")
+        return
+    script = Path(__file__).resolve().parent / "theme_behavior.js"
+    proc = subprocess.run([node, str(script)], capture_output=True, text=True, timeout=60)
+    print(proc.stdout.rstrip())
+    check("theme.js behaves correctly when executed", proc.returncode == 0)
+
+
 def test_site_pages():
     """The no-code Pages site is a light, mobile-first report, not the CLI dashboard."""
     import json
