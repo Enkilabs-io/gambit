@@ -18,6 +18,13 @@
     return saved || (query && query.matches ? "dark" : "light");
   }
 
+  function chrome(theme) {
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", theme === "dark" ? "#0A0D12" : "#F4EDDE");
+    }
+  }
+
   function paint() {
     var theme = current();
     root.setAttribute("data-theme", theme);
@@ -26,14 +33,12 @@
       var on = buttons[i].getAttribute("data-theme-choice") === theme;
       buttons[i].setAttribute("aria-pressed", on ? "true" : "false");
     }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.setAttribute("content", theme === "dark" ? "#0A0D12" : "#F4EDDE");
-    }
+    chrome(theme);
   }
 
   root.className += (root.className ? " " : "") + "js";
   root.setAttribute("data-theme", current());
+  chrome(current());
 
   if (query && query.addEventListener) {
     query.addEventListener("change", function () {

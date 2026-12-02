@@ -1,42 +1,11 @@
-/* Gambit report theme. Light is the default palette defined in the page.
-   Dark applies when the viewer picks it, or when the system prefers dark and
-   no choice is saved (this also works with JavaScript off). */
-:root{color-scheme:light}
-:root[data-theme="dark"]{
-  --bg:#0A0D12;
-  --card:#10151D;
-  --ink:#E8EDF5;
-  --muted:#9AA5B5;
-  --line:#242E3F;
-  --navy:#6CC8F5;--navy-soft:#16293A;
-  --track:#252E3D;--info-bg:#1E2735;
-  --best-bg:#10301F;--best-ink:#4EE08F;
-  --ready-bg:#15283D;--ready-ink:#7CC4FF;
-  --work-bg:#33260F;--work-ink:#FFB65C;
-  --gap-bg:#3A1519;--gap-ink:#FF8A94;
-  color-scheme:dark;
-}
-@media (prefers-color-scheme: dark){
-  :root:not([data-theme="light"]){
-  --bg:#0A0D12;
-  --card:#10151D;
-  --ink:#E8EDF5;
-  --muted:#9AA5B5;
-  --line:#242E3F;
-  --navy:#6CC8F5;--navy-soft:#16293A;
-  --track:#252E3D;--info-bg:#1E2735;
-  --best-bg:#10301F;--best-ink:#4EE08F;
-  --ready-bg:#15283D;--ready-ink:#7CC4FF;
-  --work-bg:#33260F;--work-ink:#FFB65C;
-  --gap-bg:#3A1519;--gap-ink:#FF8A94;
-  color-scheme:dark;
-  }
-}
+/* Gambit report theme: the Light / Dark switch. The palettes live inline in
+   each page so the first paint is already right; this file styles the switch. */
 .topbar{display:flex;justify-content:flex-end;margin:0 0 14px}
-.theme-toggle{display:none;padding:3px;border:1px solid var(--line);border-radius:99px;background:var(--card)}
-html.js .theme-toggle{display:inline-flex}
+.theme-toggle{padding:3px;border:1px solid var(--line);border-radius:99px;background:var(--card)}
 .theme-btn{appearance:none;border:0;margin:0;padding:6px 14px;min-height:32px;border-radius:99px;
   background:transparent;color:var(--muted);font:inherit;font-size:13px;font-weight:600;cursor:pointer}
-.theme-btn[aria-pressed="true"]{background:var(--navy-soft);color:var(--navy)}
+.theme-btn[aria-pressed="true"],
+:root[data-theme="light"] .theme-btn[data-theme-choice="light"],
+:root[data-theme="dark"] .theme-btn[data-theme-choice="dark"]{background:var(--navy-soft);color:var(--navy)}
 .theme-btn:hover{color:var(--ink)}
 .theme-btn:focus-visible{outline:2px solid var(--navy);outline-offset:2px}

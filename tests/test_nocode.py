@@ -293,10 +293,20 @@ def test_theme_toggle():
               js.count("localStorage") == 2 and js.count("try {") == 2 and js.count("catch (e)") == 2)
         check("theme.js reads prefers-color-scheme and the saved key",
               "prefers-color-scheme: dark" in js and "gambit-theme" in js)
-        check("theme.css has the dark palette, the system fallback and a hidden no-JS toggle",
-              ':root[data-theme="dark"]' in css and "@media (prefers-color-scheme: dark)" in css
-              and ':root:not([data-theme="light"])' in css
-              and ".theme-toggle{display:none" in css and "html.js .theme-toggle" in css)
+        inline = pages_site.CSS
+        dark_block = ':root[data-theme="dark"]{' + pages_site._DARK_VARS + "}"
+        media_block = ('@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){'
+                       + pages_site._DARK_VARS + "}}")
+        check("the dark palette ships inline, once for a saved choice and once for the device setting",
+              dark_block in inline and media_block in inline)
+        check("the no-JS toggle is hidden inline and shown only once theme.js adds html.js",
+              ".theme-toggle{display:none}" in inline and "html.js .theme-toggle{display:inline-flex}" in inline)
+        check("the switch shows its selected state from data-theme before the DOM is ready",
+              ':root[data-theme="dark"] .theme-btn[data-theme-choice="dark"]' in css
+              and ':root[data-theme="light"] .theme-btn[data-theme-choice="light"]' in css
+              and ":focus-visible" in css)
+        check("theme-color follows the theme from the head, not only after the DOM loads",
+              js.index("chrome(current())") < js.index("DOMContentLoaded"))
         check("theme assets have no dashes, env names or eval",
               not any(d in js + css for d in ("\u2014", "\u2013"))
               and "GAMBIT_ALLOW" not in js + css and "eval(" not in js and "innerHTML" not in js)

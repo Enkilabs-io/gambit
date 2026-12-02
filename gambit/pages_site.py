@@ -108,6 +108,25 @@ footer a{color:inherit}
 """
 
 
+_DARK_VARS = (
+    "--bg:#0A0D12;--card:#10151D;--ink:#E8EDF5;--muted:#9AA5B5;--line:#242E3F;"
+    "--navy:#6CC8F5;--navy-soft:#16293A;--track:#252E3D;--info-bg:#1E2735;"
+    "--best-bg:#10301F;--best-ink:#4EE08F;--ready-bg:#15283D;--ready-ink:#7CC4FF;"
+    "--work-bg:#33260F;--work-ink:#FFB65C;--gap-bg:#3A1519;--gap-ink:#FF8A94;"
+    "color-scheme:dark;"
+)
+
+# Light is the base palette above. Dark applies on the viewer's choice
+# (data-theme, set by theme.js) or on the device setting when no choice is
+# saved, which also covers JavaScript off. Inline, so the first paint is right.
+CSS += (
+    ":root{color-scheme:light}\n"
+    ":root[data-theme=\"dark\"]{" + _DARK_VARS + "}\n"
+    "@media (prefers-color-scheme:dark){:root:not([data-theme=\"light\"]){" + _DARK_VARS + "}}\n"
+    ".theme-toggle{display:none}\nhtml.js .theme-toggle{display:inline-flex}\n"
+)
+
+
 _PRIVATE_NET_SETTING = "GAMBIT_ALLOW_PRIVATE_NETWORKS"
 
 
